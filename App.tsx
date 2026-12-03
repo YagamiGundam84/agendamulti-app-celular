@@ -51,7 +51,7 @@ type AgendamentoDetalhe = {
   horario_fim: string;
   estado: string;
   estado_cor: string;
-  estado_final: boolean;
+  atendimento_finalizado: boolean;
   observacao: string;
   paciente_nome: string;
   paciente_telefone: string;
@@ -321,7 +321,7 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
     }
   }
 
-  async function onAguardandoRecepcao() {
+  async function executarToggleRecepcao() {
     setAcaoEmAndamento(true);
     try {
       await chamarApi('aguardando_recepcao', token, { id });
@@ -330,6 +330,20 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
       Alert.alert('Não foi possível marcar', e.message);
     } finally {
       setAcaoEmAndamento(false);
+    }
+  }
+
+  function onAguardandoRecepcao() {
+    // Pedido do usuário (03/12/2026): marcar é direto (ação comum,
+    // reversível, sem risco), mas DESmarcar pede confirmação -- pra não
+    // tirar sem querer um paciente que já está esperando de verdade.
+    if (dados?.chegou_em) {
+      Alert.alert('Desmarcar chegada?', 'O paciente deixará de aparecer como aguardando na recepção.', [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Desmarcar', style: 'destructive', onPress: executarToggleRecepcao },
+      ]);
+    } else {
+      executarToggleRecepcao();
     }
   }
 
@@ -342,6 +356,13 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
         onPress: async () => {
           setAcaoEmAndamento(true);
           try {
+            // Mesmo cuidado do desktop (AtendimentoFormView::onFinalizar):
+            // salva a evolução que estiver escrita ANTES de finalizar, pra
+            // nunca perder texto não salvo quando a pessoa esquece de
+            // tocar em "Salvar evolução" antes de finalizar.
+            if (dados?.atendimento_id && evolucaoTexto.trim()) {
+              await chamarApi('evolucao_salvar', token, { atendimento_id: dados.atendimento_id, texto: evolucaoTexto });
+            }
             await chamarApi('finalizar_atendimento', token, { id });
             await carregar();
           } catch (e: any) {
@@ -438,7 +459,7 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             </Pressable>
           )}
 
-          {!!dados.atendimento_id && !dados.estado_final && (
+          {!!dados.atendimento_id && !dados.atendimento_finalizado && (
             <View style={styles.evolucaoBox}>
               <Text style={styles.evolucaoLabel}>Evolução</Text>
               <TextInput
@@ -463,7 +484,7 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             </View>
           )}
 
-          {!!dados.atendimento_id && dados.estado_final && !!dados.evolucao_texto && (
+          {!!dados.atendimento_id && dados.atendimento_finalizado && !!dados.evolucao_texto && (
             <View style={styles.evolucaoBox}>
               <Text style={styles.evolucaoLabel}>Evolução (finalizado)</Text>
               <Text style={styles.evolucaoFinalizadaTexto}>{dados.evolucao_texto}</Text>
