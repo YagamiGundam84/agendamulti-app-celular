@@ -459,9 +459,11 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             </Pressable>
           )}
 
-          {!!dados.atendimento_id && !dados.atendimento_finalizado && (
+          {!!dados.atendimento_id && (
             <View style={styles.evolucaoBox}>
-              <Text style={styles.evolucaoLabel}>Evolução</Text>
+              <Text style={styles.evolucaoLabel}>
+                Evolução{dados.atendimento_finalizado ? ' (atendimento finalizado, mas ainda editável)' : ''}
+              </Text>
               <TextInput
                 style={styles.evolucaoInput}
                 multiline
@@ -474,20 +476,15 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
                 {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar evolução</Text>}
               </Pressable>
 
-              <Pressable style={[styles.botao, styles.botaoFinalizar]} onPress={onFinalizarAtendimento} disabled={acaoEmAndamento}>
-                {acaoEmAndamento ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.botaoTexto}>Finalizar atendimento</Text>
-                )}
-              </Pressable>
-            </View>
-          )}
-
-          {!!dados.atendimento_id && dados.atendimento_finalizado && !!dados.evolucao_texto && (
-            <View style={styles.evolucaoBox}>
-              <Text style={styles.evolucaoLabel}>Evolução (finalizado)</Text>
-              <Text style={styles.evolucaoFinalizadaTexto}>{dados.evolucao_texto}</Text>
+              {!dados.atendimento_finalizado && (
+                <Pressable style={[styles.botao, styles.botaoFinalizar]} onPress={onFinalizarAtendimento} disabled={acaoEmAndamento}>
+                  {acaoEmAndamento ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.botaoTexto}>Finalizar atendimento</Text>
+                  )}
+                </Pressable>
+              )}
             </View>
           )}
         </ScrollView>
@@ -585,13 +582,6 @@ const styles = StyleSheet.create({
     minHeight: 140,
     fontSize: 15,
     marginBottom: 10,
-  },
-  evolucaoFinalizadaTexto: {
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 15,
-    color: '#0C2A30',
   },
 
   financeiroTitulo: { fontSize: 13, fontWeight: '700', color: '#0C2A30', marginBottom: 10 },
