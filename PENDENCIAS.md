@@ -40,8 +40,16 @@ puxar pra atualizar — nunca sozinho, ver decisão abaixo), tela de
 detalhe do agendamento, Iniciar atendimento, Evolução (salva e aparece
 certinho no sistema desktop).
 
+✅ **Confirmado pelo usuário (03/12/2026), via atualização OTA automática**:
+**Tela de login** — botão "👁️/🙈" pra mostrar/ocultar a senha digitada, e
+switch "Lembrar usuário e senha" (guardado no `expo-secure-store`, separado
+do token — sobrevive a um logout manual, só é apagado se o switch for
+desligado num login seguinte; senha some do campo depois de entrar só
+quando "Lembrar" está desligado). Primeiro recurso do app entregue 100% via
+OTA, sem gerar `.apk` novo — confirma que o fluxo de deploy automático (ver
+seção própria abaixo) funciona de ponta a ponta.
+
 🆕 **Implementado, ainda pendente de testar**:
-- **Tela de login** (pedido do usuário, 03/12/2026, depois de testar a instalação): botão "👁️/🙈" pra mostrar/ocultar a senha digitada, e switch "Lembrar usuário e senha" (guardado no `expo-secure-store`, separado do token — sobrevive a um logout manual, só é apagado se o switch for desligado num login seguinte). Senha some do campo depois de entrar só quando "Lembrar" está desligado.
 - "Marcar aguardando na recepção" (toggle; confirmação SÓ ao desmarcar).
 - Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
   Avulso + status).
@@ -145,18 +153,29 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
    substituir `downloads/agendamulti.apk` de novo (esse `.apk` fica no
    repositório `agendamulti`, não neste).
 
-## Deploy automático (OTA) -- configurado em 03/12/2026
+## Deploy automático (OTA) -- configurado e CONFIRMADO em 03/12/2026
 
 Pedido do usuário, pra ver o ajuste mais rápido, igual acontece no sistema
 desktop: **todo `git push` na branch `main` deste repositório já publica a
 atualização sozinho**, via Action do GitHub
-(`.github/workflows/eas-update.yml`) que roda `eas update --branch preview`
--- o app já instalado no celular busca a atualização sozinho na próxima
-abertura (mesmo mecanismo de sempre, só que automático agora). Só entra em
-ação se o push mudar algo além de `.md`/`.claude/` (push só de documentação
-não publica nada). Antes de publicar, a Action roda `npx tsc --noEmit` --
-se der erro de tipo, a publicação é cancelada (não vai nada quebrado pro
-celular).
+(`.github/workflows/eas-update.yml`) que roda `npx eas-cli@latest update
+--branch preview` -- o app já instalado no celular busca a atualização
+sozinho (precisa fechar o app por completo e abrir 2x: a 1ª baixa, a 2ª já
+mostra -- não é instantâneo na mesma sessão). Só entra em ação se o push
+mudar algo além de `.md`/`.claude/` (push só de documentação não publica
+nada). Antes de publicar, a Action roda `npx tsc --noEmit` -- se der erro
+de tipo, a publicação é cancelada (não vai nada quebrado pro celular).
+
+**✅ Testado de ponta a ponta e confirmado pelo usuário** (feature da tela
+de login, acima, chegou no celular só com `git push`, sem nenhum comando
+manual).
+
+**Pegadinha já resolvida, registrada pra não repetir**: a 1ª versão do
+workflow usava a Action oficial `expo/expo-github-action`, que tentou
+instalar a CLI via `yarn` -- esse projeto usa `npm` (sem `yarn.lock`) e
+quebrou (`exit code 1`). Trocado por `npx eas-cli@latest` direto, autenticando
+só com a env var `EXPO_TOKEN` (suportada nativamente pelo `eas-cli`, sem
+precisar de "eas login" nem de Action de terceiro).
 
 **Combinado com o usuário**: isso vale **enquanto o app estiver em fase de
 teste** (só ele usando, baixo risco) -- diferente do sistema desktop, aqui
@@ -167,9 +186,15 @@ o app for pra produção de verdade (mais gente usando).
 **Só cobre mudança de JS/assets.** Mudança nativa continua manual (ver item
 3 de "Próximos passos" acima) -- a Action não gera `.apk` novo.
 
-**Configuração necessária (feita manualmente pelo usuário, não por mim)**:
-token da conta Expo (`agendamulti-1`) gerado em expo.dev e cadastrado como
-secret `EXPO_TOKEN` nas configurações do repositório no GitHub.
+**Configuração já feita (não precisa refazer em outro computador)**: na
+conta Expo `agendamulti-1` (organização, não a conta pessoal
+"yagamygundam") existe um "robot user" chamado `github-actions`, papel
+**Developer** (publica e vê todos os projetos da conta, sem poder de
+admin), com um access token já gerado e cadastrado como secret
+`EXPO_TOKEN` nas configurações do repositório `agendamulti-app-celular` no
+GitHub (Settings > Secrets and variables > Actions). Se um dia o token
+precisar ser trocado/revogado, é em expo.dev > conta `agendamulti-1` >
+Settings > Access tokens.
 
 ## Repositório remoto
 
