@@ -1,0 +1,42 @@
+name: Publicar atualização OTA (EAS Update)
+
+# Pedido do usuário (03/12/2026): enquanto o app estiver em teste, cada push
+# na main já publica sozinho pro app instalado (beta), igual o deploy
+# automático do sistema desktop. SÓ cobre mudança de JS/assets -- mudança
+# nativa (lib com código nativo, ícone, nome, permissão) continua exigindo
+# `eas build` manual (ver PENDENCIAS.md).
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.claude/**'
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Expo/EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Checagem de tipos (não publica se der erro)
+        run: npx tsc --noEmit
+
+      - name: Publicar atualização (branch "preview")
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: eas update --branch preview --non-interactive --message "$COMMIT_MESSAGE"

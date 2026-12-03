@@ -41,6 +41,7 @@ detalhe do agendamento, Iniciar atendimento, Evolução (salva e aparece
 certinho no sistema desktop).
 
 🆕 **Implementado, ainda pendente de testar**:
+- **Tela de login** (pedido do usuário, 03/12/2026, depois de testar a instalação): botão "👁️/🙈" pra mostrar/ocultar a senha digitada, e switch "Lembrar usuário e senha" (guardado no `expo-secure-store`, separado do token — sobrevive a um logout manual, só é apagado se o switch for desligado num login seguinte). Senha some do campo depois de entrar só quando "Lembrar" está desligado.
 - "Marcar aguardando na recepção" (toggle; confirmação SÓ ao desmarcar).
 - Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
   Avulso + status).
@@ -137,14 +138,41 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
    financeiro, finalizar atendimento, editar agendamento.
 2. Decidir o que entra a seguir na Fase 1 ou se já parte pra Fase 2
    (Primeiro Contato + cadastro de paciente).
-3. Pra cada ajuste futuro de JS: `eas update --branch preview` publica
-   sem precisar gerar `.apk` novo. Só mudança nativa (nova lib com código
-   nativo, ícone, nome, permissão) exige build novo
+3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
+   ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
+   com código nativo, ícone, nome, permissão) continua manual: build novo
    (`eas build --platform android --profile preview`) + baixar e
-   substituir `downloads/agendamulti.apk` de novo.
+   substituir `downloads/agendamulti.apk` de novo (esse `.apk` fica no
+   repositório `agendamulti`, não neste).
+
+## Deploy automático (OTA) -- configurado em 03/12/2026
+
+Pedido do usuário, pra ver o ajuste mais rápido, igual acontece no sistema
+desktop: **todo `git push` na branch `main` deste repositório já publica a
+atualização sozinho**, via Action do GitHub
+(`.github/workflows/eas-update.yml`) que roda `eas update --branch preview`
+-- o app já instalado no celular busca a atualização sozinho na próxima
+abertura (mesmo mecanismo de sempre, só que automático agora). Só entra em
+ação se o push mudar algo além de `.md`/`.claude/` (push só de documentação
+não publica nada). Antes de publicar, a Action roda `npx tsc --noEmit` --
+se der erro de tipo, a publicação é cancelada (não vai nada quebrado pro
+celular).
+
+**Combinado com o usuário**: isso vale **enquanto o app estiver em fase de
+teste** (só ele usando, baixo risco) -- diferente do sistema desktop, aqui
+não tem "recarregar a página" pra ver a correção: o que for publicado já
+chega direto no celular instalado, sem revisão prévia. Reconsiderar quando
+o app for pra produção de verdade (mais gente usando).
+
+**Só cobre mudança de JS/assets.** Mudança nativa continua manual (ver item
+3 de "Próximos passos" acima) -- a Action não gera `.apk` novo.
+
+**Configuração necessária (feita manualmente pelo usuário, não por mim)**:
+token da conta Expo (`agendamulti-1`) gerado em expo.dev e cadastrado como
+secret `EXPO_TOKEN` nas configurações do repositório no GitHub.
 
 ## Repositório remoto
 
 `https://github.com/YagamiGundam84/agendamulti-app-celular` (branch
-`main`). Sem workflow de deploy automático — o app só vira `.apk` quando
-gerado manualmente via EAS Build.
+`main`). **Deploy automático configurado** (ver seção acima) -- só pra
+atualização OTA (JS/assets); `.apk` novo continua manual via EAS Build.
