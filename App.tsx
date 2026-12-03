@@ -37,22 +37,37 @@ type Agendamento = {
   chegou_em: string | null;
 };
 
+type Financeiro = {
+  status_texto: string;
+  status_cor: string;
+  tipo: 'cotas' | 'mensalidade' | 'avulso';
+  resumo: string | null;
+  procedimentos: { nome: string; quantidade: number; valor: number; valor_total: number }[];
+};
+
 type AgendamentoDetalhe = {
   id: number;
   horario_inicio: string;
   horario_fim: string;
   estado: string;
   estado_cor: string;
+  estado_final: boolean;
   observacao: string;
   paciente_nome: string;
   paciente_telefone: string;
   paciente_idade: number | null;
   agenda: string;
   profissional: string;
+  chegou_em: string | null;
   pode_confirmar: boolean;
   atendimento_id: number | null;
   evolucao_texto: string | null;
+  financeiro: Financeiro;
 };
+
+function formatarMoeda(valor: number): string {
+  return `R$ ${valor.toFixed(2).replace('.', ',')}`;
+}
 
 async function chamarApi(acao: string, token: string | null, dados: Record<string, any> = {}, metodo: 'GET' | 'POST' = 'POST') {
   const url = metodo === 'GET' ? `${API_URL}?acao=${acao}&${new URLSearchParams(dados).toString()}` : API_URL;
@@ -306,6 +321,39 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
     }
   }
 
+  async function onAguardandoRecepcao() {
+    setAcaoEmAndamento(true);
+    try {
+      await chamarApi('aguardando_recepcao', token, { id });
+      await carregar();
+    } catch (e: any) {
+      Alert.alert('Não foi possível marcar', e.message);
+    } finally {
+      setAcaoEmAndamento(false);
+    }
+  }
+
+  function onFinalizarAtendimento() {
+    Alert.alert('Finalizar atendimento', 'Confirma finalizar este atendimento? Isso fecha a sessão e lança o financeiro.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Finalizar',
+        style: 'destructive',
+        onPress: async () => {
+          setAcaoEmAndamento(true);
+          try {
+            await chamarApi('finalizar_atendimento', token, { id });
+            await carregar();
+          } catch (e: any) {
+            Alert.alert('Não foi possível finalizar', e.message);
+          } finally {
+            setAcaoEmAndamento(false);
+          }
+        },
+      },
+    ]);
+  }
+
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="dark" />
@@ -341,6 +389,39 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             {!!dados.observacao && <LinhaDetalhe label="Observação" valor={dados.observacao} />}
           </View>
 
+          <View style={styles.detalheCard}>
+            <Text style={styles.financeiroTitulo}>Financeiro</Text>
+            <View style={[styles.badge, styles.badgeFinanceiro, { backgroundColor: dados.financeiro.status_cor }]}>
+              <Text style={styles.badgeTexto}>{dados.financeiro.status_texto}</Text>
+            </View>
+            {!!dados.financeiro.resumo && <Text style={styles.financeiroResumo}>{dados.financeiro.resumo}</Text>}
+            {dados.financeiro.procedimentos.map((proc, i) => (
+              <View key={i} style={styles.procedimentoLinha}>
+                <Text style={styles.procedimentoNome}>
+                  {proc.quantidade}x {proc.nome}
+                </Text>
+                <Text style={styles.procedimentoValor}>{formatarMoeda(proc.valor_total)}</Text>
+              </View>
+            ))}
+            {!dados.financeiro.resumo && dados.financeiro.procedimentos.length === 0 && (
+              <Text style={styles.financeiroResumo}>Nenhum procedimento lançado.</Text>
+            )}
+          </View>
+
+          <Pressable
+            style={[styles.botao, styles.botaoSecundario, !!dados.chegou_em && styles.botaoAtivo]}
+            onPress={onAguardandoRecepcao}
+            disabled={acaoEmAndamento}
+          >
+            {acaoEmAndamento ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.botaoTexto}>
+                {dados.chegou_em ? '✓ Aguardando na recepção' : 'Marcar aguardando na recepção'}
+              </Text>
+            )}
+          </Pressable>
+
           {dados.pode_confirmar && (
             <Pressable style={styles.botao} onPress={onConfirmarPresenca} disabled={acaoEmAndamento}>
               {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Confirmar presença</Text>}
@@ -357,7 +438,7 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             </Pressable>
           )}
 
-          {!!dados.atendimento_id && (
+          {!!dados.atendimento_id && !dados.estado_final && (
             <View style={styles.evolucaoBox}>
               <Text style={styles.evolucaoLabel}>Evolução</Text>
               <TextInput
@@ -371,6 +452,21 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
               <Pressable style={styles.botao} onPress={onSalvarEvolucao} disabled={acaoEmAndamento}>
                 {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar evolução</Text>}
               </Pressable>
+
+              <Pressable style={[styles.botao, styles.botaoFinalizar]} onPress={onFinalizarAtendimento} disabled={acaoEmAndamento}>
+                {acaoEmAndamento ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.botaoTexto}>Finalizar atendimento</Text>
+                )}
+              </Pressable>
+            </View>
+          )}
+
+          {!!dados.atendimento_id && dados.estado_final && !!dados.evolucao_texto && (
+            <View style={styles.evolucaoBox}>
+              <Text style={styles.evolucaoLabel}>Evolução (finalizado)</Text>
+              <Text style={styles.evolucaoFinalizadaTexto}>{dados.evolucao_texto}</Text>
             </View>
           )}
         </ScrollView>
@@ -413,6 +509,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   botaoSecundario: { backgroundColor: '#4F8FE8' },
+  botaoAtivo: { backgroundColor: '#2FB380' },
+  botaoFinalizar: { backgroundColor: '#D64545' },
   botaoTexto: { color: '#fff', fontSize: 16, fontWeight: '600' },
   erro: { color: '#D64545', fontSize: 13, marginBottom: 8 },
   erroLista: { paddingHorizontal: 20, marginTop: 8 },
@@ -467,4 +565,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     marginBottom: 10,
   },
+  evolucaoFinalizadaTexto: {
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    padding: 14,
+    fontSize: 15,
+    color: '#0C2A30',
+  },
+
+  financeiroTitulo: { fontSize: 13, fontWeight: '700', color: '#0C2A30', marginBottom: 10 },
+  badgeFinanceiro: { alignSelf: 'flex-start', marginBottom: 8 },
+  financeiroResumo: { fontSize: 14, color: '#3A4A4D', lineHeight: 20 },
+  procedimentoLinha: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    marginTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#EEF2F3',
+  },
+  procedimentoNome: { fontSize: 14, color: '#0C2A30', flexShrink: 1, marginRight: 8 },
+  procedimentoValor: { fontSize: 14, fontWeight: '600', color: '#0C2A30' },
 });
