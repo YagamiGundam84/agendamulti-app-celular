@@ -24,8 +24,9 @@
 
 1. **Rotina diária do profissional** (EM ANDAMENTO) — login, agenda do
    dia, ver dados do agendamento, confirmar presença, aguardando
-   recepção, iniciar atendimento + Evolução, finalizar atendimento. Editar
-   agendamento de SÉRIE RECORRENTE fica pra Fase 2 de propósito.
+   recepção, iniciar atendimento + Evolução, finalizar atendimento, editar
+   agendamento AVULSO. Editar agendamento de SÉRIE RECORRENTE fica pra
+   Fase 2 de propósito.
 2. Primeiro Contato + cadastro de paciente + edição completa de
    agendamento (incluindo série recorrente).
 3. Relatórios/Protocolos (preenchimento) + Anamnese com áudio + IA.
@@ -39,11 +40,17 @@ puxar pra atualizar — nunca sozinho, ver decisão abaixo), tela de
 detalhe do agendamento, Iniciar atendimento, Evolução (salva e aparece
 certinho no sistema desktop).
 
-🆕 **Implementado nesta sessão, ainda pendente de testar**:
+🆕 **Implementado, ainda pendente de testar**:
 - "Marcar aguardando na recepção" (toggle; confirmação SÓ ao desmarcar).
 - Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
   Avulso + status).
 - **"Finalizar atendimento"** (com confirmação antes).
+- **Editar agendamento** (botão "Editar" no detalhe, só aparece se o
+  agendamento for 100% avulso -- sem série recorrente, sem Atendimento já
+  iniciado): muda data, horário de início/fim (seletor nativo de
+  data/hora, `@react-native-community/datetimepicker`) e observação.
+  Reaproveita `Agendamento::validate()` do sistema (bloqueio de
+  agenda/intervalo/choque de horário), mesma mensagem de erro do desktop.
 
 🐛 **Bugs achados e corrigidos nesta sessão**:
 1. Botão "Finalizar" não sumia depois de usado — trocado de depender de
@@ -93,13 +100,21 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `iniciar_atendimento` | Agendado/Confirmado → Em atendimento; cria/recupera o Atendimento. |
 | `evolucao_salvar` | Grava o texto da evolução do atendimento. |
 | `finalizar_atendimento` | Fecha o Atendimento, Agendamento vira Atendido, roda o financeiro. |
+| `agendamento_editar` | Muda data/horário/observação de um agendamento AVULSO (nunca série). |
 
 ## Próximos passos (retomar daqui)
 
-1. Testar os 3 itens implementados nesta sessão (aguardando recepção,
-   painel financeiro, finalizar atendimento) com o paciente de teste.
+1. Testar os 4 itens implementados ainda não testados (aguardando
+   recepção, painel financeiro, finalizar atendimento, editar
+   agendamento) com o paciente de teste.
 2. No consultório, com mais tempo: gerar o 1º build de verdade via EAS
    Build, já com OTA configurado.
 3. Colocar o link discreto de download no site.
-4. Continuar a Fase 1 enquanto isso evolui (ex.: editar agendamento
-   pontual, se ainda fizer parte do combinado).
+4. Depois disso, decidir o que entra a seguir na Fase 1 ou se já parte
+   pra Fase 2 (Primeiro Contato + cadastro de paciente).
+
+## Repositório remoto
+
+`https://github.com/YagamiGundam84/agendamulti-app-celular` (branch
+`main`). Sem workflow de deploy automático — o app só vira `.apk` quando
+gerado manualmente via EAS Build.
