@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -25,6 +26,12 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 // enquanto a "fatia vertical" esta sendo validada.
 const API_URL = 'https://agendamulti.com.br/api.php';
 const TOKEN_KEY = 'agendamulti_token';
+// Credenciais lembradas (03/12/2026, pedido do usuário) -- separado do
+// TOKEN_KEY de propósito: o token já mantém a sessão (30 dias), isso aqui é
+// só pra não precisar redigitar usuário/senha depois de um logout manual.
+const LOGIN_SALVO_KEY = 'agendamulti_login_salvo';
+const SENHA_SALVA_KEY = 'agendamulti_senha_salva';
+const LEMBRAR_KEY = 'agendamulti_lembrar';
 
 type Agendamento = {
   id: number;
@@ -112,6 +119,8 @@ export default function App() {
   const [senha, setSenha] = useState('');
   const [entrando, setEntrando] = useState(false);
   const [erroLogin, setErroLogin] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [lembrar, setLembrar] = useState(false);
 
   const [agenda, setAgenda] = useState<Agendamento[]>([]);
   const [carregandoAgenda, setCarregandoAgenda] = useState(false);
@@ -124,6 +133,16 @@ export default function App() {
       const salvo = await SecureStore.getItemAsync(TOKEN_KEY);
       if (salvo) {
         setToken(salvo);
+      }
+      const lembrarSalvo = await SecureStore.getItemAsync(LEMBRAR_KEY);
+      if (lembrarSalvo === '1') {
+        const [loginSalvo, senhaSalva] = await Promise.all([
+          SecureStore.getItemAsync(LOGIN_SALVO_KEY),
+          SecureStore.getItemAsync(SENHA_SALVA_KEY),
+        ]);
+        setLembrar(true);
+        if (loginSalvo) setLogin(loginSalvo);
+        if (senhaSalva) setSenha(senhaSalva);
       }
       setCarregandoSessao(false);
     })();
@@ -158,9 +177,24 @@ export default function App() {
     try {
       const dados = await chamarApi('login', null, { login: login.trim(), senha });
       await SecureStore.setItemAsync(TOKEN_KEY, dados.token);
+      if (lembrar) {
+        await Promise.all([
+          SecureStore.setItemAsync(LOGIN_SALVO_KEY, login.trim()),
+          SecureStore.setItemAsync(SENHA_SALVA_KEY, senha),
+          SecureStore.setItemAsync(LEMBRAR_KEY, '1'),
+        ]);
+      } else {
+        await Promise.all([
+          SecureStore.deleteItemAsync(LOGIN_SALVO_KEY),
+          SecureStore.deleteItemAsync(SENHA_SALVA_KEY),
+          SecureStore.deleteItemAsync(LEMBRAR_KEY),
+        ]);
+      }
       setNome(dados.nome);
-      setSenha('');
       setToken(dados.token);
+      if (!lembrar) {
+        setSenha('');
+      }
     } catch (e: any) {
       setErroLogin(e.message);
     } finally {
@@ -172,7 +206,13 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setAgenda([]);
-    setLogin('');
+    // "Lembrar login e senha" vale até o usuário desligar o switch -- um
+    // logout manual não apaga o que foi salvo, senão a opção não serviria
+    // pra nada (ver LEMBRAR_KEY).
+    if (!lembrar) {
+      setLogin('');
+      setSenha('');
+    }
     setAgendamentoId(null);
   }
 
@@ -200,14 +240,28 @@ export default function App() {
             value={login}
             onChangeText={setLogin}
           />
-          <TextInput
-            style={styles.input}
-            placeholder="Senha"
-            secureTextEntry
-            value={senha}
-            onChangeText={setSenha}
-            onSubmitEditing={onEntrar}
-          />
+          <View style={styles.inputSenhaLinha}>
+            <TextInput
+              style={styles.inputSenhaCampo}
+              placeholder="Senha"
+              secureTextEntry={!mostrarSenha}
+              value={senha}
+              onChangeText={setSenha}
+              onSubmitEditing={onEntrar}
+            />
+            <Pressable
+              style={styles.botaoOlho}
+              onPress={() => setMostrarSenha((v) => !v)}
+              accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+            >
+              <Text style={styles.botaoOlhoTexto}>{mostrarSenha ? '🙈' : '👁️'}</Text>
+            </Pressable>
+          </View>
+
+          <Pressable style={styles.lembrarLinha} onPress={() => setLembrar((v) => !v)}>
+            <Switch value={lembrar} onValueChange={setLembrar} trackColor={{ true: '#16C7B7' }} />
+            <Text style={styles.lembrarTexto}>Lembrar usuário e senha</Text>
+          </Pressable>
 
           {!!erroLogin && <Text style={styles.erro}>{erroLogin}</Text>}
 
@@ -662,6 +716,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E1E8EA',
   },
+  inputSenhaLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E1E8EA',
+  },
+  inputSenhaCampo: { flex: 1, paddingVertical: 14, fontSize: 16 },
+  botaoOlho: { paddingLeft: 10, paddingVertical: 8 },
+  botaoOlhoTexto: { fontSize: 20 },
+  lembrarLinha: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  lembrarTexto: { fontSize: 14, color: '#4A5A5D', marginLeft: 10 },
   botao: {
     backgroundColor: '#16C7B7',
     borderRadius: 10,
