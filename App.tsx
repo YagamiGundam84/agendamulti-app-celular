@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,12 +16,12 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 
-// Fase 1 do app (03/12/2026): login do profissional + agenda do dia,
-// consumindo a API nova do sistema (api.php, ver app/service/api/
-// ApiAuthService.php no repositorio agendamulti). Sem navegacao ainda --
-// 1 tela so, por enquanto, so pra validar a "fatia vertical" de ponta a
-// ponta (login -> token -> agenda). Telas novas entram por fase, ver
-// combinado com o usuario.
+// Fase 1 do app (03/12/2026): login do profissional + agenda do dia +
+// detalhe do agendamento (confirmar presenca, iniciar atendimento,
+// evolucao), consumindo a API do sistema (api.php, ver app/service/api/
+// ApiAuthService.php no repositorio agendamulti). Sem lib de navegacao
+// ainda -- so uma maquina de estados simples (login -> agenda -> detalhe)
+// enquanto a "fatia vertical" esta sendo validada.
 const API_URL = 'https://agendamulti.com.br/api.php';
 const TOKEN_KEY = 'agendamulti_token';
 
@@ -35,6 +37,40 @@ type Agendamento = {
   chegou_em: string | null;
 };
 
+type AgendamentoDetalhe = {
+  id: number;
+  horario_inicio: string;
+  horario_fim: string;
+  estado: string;
+  estado_cor: string;
+  observacao: string;
+  paciente_nome: string;
+  paciente_telefone: string;
+  paciente_idade: number | null;
+  agenda: string;
+  profissional: string;
+  pode_confirmar: boolean;
+  atendimento_id: number | null;
+  evolucao_texto: string | null;
+};
+
+async function chamarApi(acao: string, token: string | null, dados: Record<string, any> = {}, metodo: 'GET' | 'POST' = 'POST') {
+  const url = metodo === 'GET' ? `${API_URL}?acao=${acao}&${new URLSearchParams(dados).toString()}` : API_URL;
+  const resp = await fetch(url, {
+    method: metodo,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: metodo === 'POST' ? JSON.stringify({ acao, ...dados }) : undefined,
+  });
+  const json = await resp.json();
+  if (!json.ok) {
+    throw new Error(json.erro || 'Erro de conexão.');
+  }
+  return json;
+}
+
 export default function App() {
   const [carregandoSessao, setCarregandoSessao] = useState(true);
   const [token, setToken] = useState<string | null>(null);
@@ -49,9 +85,8 @@ export default function App() {
   const [carregandoAgenda, setCarregandoAgenda] = useState(false);
   const [erroAgenda, setErroAgenda] = useState('');
 
-  // Ao abrir o app, tenta recuperar um token salvo de uma sessao anterior
-  // (expo-secure-store -- guarda no cofre criptografado do aparelho, nao
-  // num arquivo texto solto) antes de mostrar a tela de login.
+  const [agendamentoId, setAgendamentoId] = useState<number | null>(null);
+
   useEffect(() => {
     (async () => {
       const salvo = await SecureStore.getItemAsync(TOKEN_KEY);
@@ -66,26 +101,20 @@ export default function App() {
     setCarregandoAgenda(true);
     setErroAgenda('');
     try {
-      const resp = await fetch(`${API_URL}?acao=agenda_hoje`, {
-        headers: { Authorization: `Bearer ${tokenAtual}` },
-      });
-      const dados = await resp.json();
-      if (!dados.ok) {
-        throw new Error(dados.erro || 'Não foi possível carregar a agenda.');
-      }
+      const dados = await chamarApi('agenda_hoje', tokenAtual, {}, 'GET');
       setAgenda(dados.agendamentos);
     } catch (e: any) {
-      setErroAgenda(e.message || 'Erro de conexão.');
+      setErroAgenda(e.message);
     } finally {
       setCarregandoAgenda(false);
     }
   }, []);
 
   useEffect(() => {
-    if (token) {
+    if (token && agendamentoId === null) {
       carregarAgendaHoje(token);
     }
-  }, [token, carregarAgendaHoje]);
+  }, [token, agendamentoId, carregarAgendaHoje]);
 
   async function onEntrar() {
     setErroLogin('');
@@ -95,21 +124,13 @@ export default function App() {
     }
     setEntrando(true);
     try {
-      const resp = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ acao: 'login', login: login.trim(), senha }),
-      });
-      const dados = await resp.json();
-      if (!dados.ok) {
-        throw new Error(dados.erro || 'Não foi possível entrar.');
-      }
+      const dados = await chamarApi('login', null, { login: login.trim(), senha });
       await SecureStore.setItemAsync(TOKEN_KEY, dados.token);
       setNome(dados.nome);
       setSenha('');
       setToken(dados.token);
     } catch (e: any) {
-      setErroLogin(e.message || 'Erro de conexão.');
+      setErroLogin(e.message);
     } finally {
       setEntrando(false);
     }
@@ -120,6 +141,7 @@ export default function App() {
     setToken(null);
     setAgenda([]);
     setLogin('');
+    setAgendamentoId(null);
   }
 
   if (carregandoSessao) {
@@ -132,10 +154,7 @@ export default function App() {
 
   if (!token) {
     return (
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <StatusBar style="dark" />
         <View style={styles.loginBox}>
           <Text style={styles.titulo}>Agenda Multi</Text>
@@ -161,14 +180,22 @@ export default function App() {
           {!!erroLogin && <Text style={styles.erro}>{erroLogin}</Text>}
 
           <Pressable style={styles.botao} onPress={onEntrar} disabled={entrando}>
-            {entrando ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.botaoTexto}>Entrar</Text>
-            )}
+            {entrando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Entrar</Text>}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+    );
+  }
+
+  if (agendamentoId !== null) {
+    return (
+      <TelaDetalheAgendamento
+        token={token}
+        id={agendamentoId}
+        onVoltar={() => {
+          setAgendamentoId(null);
+        }}
+      />
     );
   }
 
@@ -191,16 +218,10 @@ export default function App() {
         data={agenda}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.lista}
-        refreshControl={
-          <RefreshControl refreshing={carregandoAgenda} onRefresh={() => carregarAgendaHoje(token)} />
-        }
-        ListEmptyComponent={
-          !carregandoAgenda ? (
-            <Text style={styles.vazio}>Nenhum agendamento hoje.</Text>
-          ) : undefined
-        }
+        refreshControl={<RefreshControl refreshing={carregandoAgenda} onRefresh={() => carregarAgendaHoje(token)} />}
+        ListEmptyComponent={!carregandoAgenda ? <Text style={styles.vazio}>Nenhum agendamento hoje.</Text> : undefined}
         renderItem={({ item }) => (
-          <View style={styles.card}>
+          <Pressable style={styles.card} onPress={() => setAgendamentoId(item.id)}>
             <Text style={styles.horario}>{item.horario}</Text>
             <View style={styles.cardInfo}>
               <Text style={styles.paciente}>{item.paciente}</Text>
@@ -211,9 +232,158 @@ export default function App() {
             <View style={[styles.badge, { backgroundColor: item.estado_cor || '#999' }]}>
               <Text style={styles.badgeTexto}>{item.estado}</Text>
             </View>
-          </View>
+          </Pressable>
         )}
       />
+    </View>
+  );
+}
+
+function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: number; onVoltar: () => void }) {
+  const [dados, setDados] = useState<AgendamentoDetalhe | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [acaoEmAndamento, setAcaoEmAndamento] = useState(false);
+  const [evolucaoTexto, setEvolucaoTexto] = useState('');
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    setErro('');
+    try {
+      const resp = await chamarApi('agendamento_detalhe', token, { id }, 'GET');
+      delete resp.ok;
+      setDados(resp as AgendamentoDetalhe);
+      setEvolucaoTexto(resp.evolucao_texto || '');
+    } catch (e: any) {
+      setErro(e.message);
+    } finally {
+      setCarregando(false);
+    }
+  }, [token, id]);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  async function onConfirmarPresenca() {
+    setAcaoEmAndamento(true);
+    try {
+      await chamarApi('confirmar_presenca', token, { id });
+      await carregar();
+    } catch (e: any) {
+      Alert.alert('Não foi possível confirmar', e.message);
+    } finally {
+      setAcaoEmAndamento(false);
+    }
+  }
+
+  async function onIniciarAtendimento() {
+    setAcaoEmAndamento(true);
+    try {
+      await chamarApi('iniciar_atendimento', token, { id });
+      await carregar();
+    } catch (e: any) {
+      Alert.alert('Não foi possível iniciar', e.message);
+    } finally {
+      setAcaoEmAndamento(false);
+    }
+  }
+
+  async function onSalvarEvolucao() {
+    if (!dados?.atendimento_id) return;
+    if (!evolucaoTexto.trim()) {
+      Alert.alert('Evolução vazia', 'Escreva a evolução antes de salvar.');
+      return;
+    }
+    setAcaoEmAndamento(true);
+    try {
+      await chamarApi('evolucao_salvar', token, { atendimento_id: dados.atendimento_id, texto: evolucaoTexto });
+      Alert.alert('Pronto', 'Evolução salva com sucesso.');
+    } catch (e: any) {
+      Alert.alert('Não foi possível salvar', e.message);
+    } finally {
+      setAcaoEmAndamento(false);
+    }
+  }
+
+  return (
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <StatusBar style="dark" />
+      <View style={styles.header}>
+        <Pressable onPress={onVoltar} hitSlop={10}>
+          <Text style={styles.voltar}>‹ Agenda</Text>
+        </Pressable>
+      </View>
+
+      {carregando && (
+        <View style={styles.centro}>
+          <ActivityIndicator size="large" color="#16C7B7" />
+        </View>
+      )}
+
+      {!carregando && !!erro && <Text style={[styles.erro, styles.erroLista]}>{erro}</Text>}
+
+      {!carregando && dados && (
+        <ScrollView contentContainerStyle={styles.detalheScroll}>
+          <View style={styles.detalheTopo}>
+            <Text style={styles.detalhePaciente}>{dados.paciente_nome}</Text>
+            <View style={[styles.badge, { backgroundColor: dados.estado_cor || '#999' }]}>
+              <Text style={styles.badgeTexto}>{dados.estado}</Text>
+            </View>
+          </View>
+
+          <View style={styles.detalheCard}>
+            <LinhaDetalhe label="Horário" valor={`${dados.horario_inicio} – ${dados.horario_fim}`} />
+            <LinhaDetalhe label="Telefone" valor={dados.paciente_telefone || '—'} />
+            <LinhaDetalhe label="Idade" valor={dados.paciente_idade != null ? `${dados.paciente_idade} anos` : '—'} />
+            <LinhaDetalhe label="Agenda" valor={dados.agenda} />
+            <LinhaDetalhe label="Profissional" valor={dados.profissional} />
+            {!!dados.observacao && <LinhaDetalhe label="Observação" valor={dados.observacao} />}
+          </View>
+
+          {dados.pode_confirmar && (
+            <Pressable style={styles.botao} onPress={onConfirmarPresenca} disabled={acaoEmAndamento}>
+              {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Confirmar presença</Text>}
+            </Pressable>
+          )}
+
+          {!dados.atendimento_id && (
+            <Pressable style={[styles.botao, styles.botaoSecundario]} onPress={onIniciarAtendimento} disabled={acaoEmAndamento}>
+              {acaoEmAndamento ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.botaoTexto}>Iniciar atendimento</Text>
+              )}
+            </Pressable>
+          )}
+
+          {!!dados.atendimento_id && (
+            <View style={styles.evolucaoBox}>
+              <Text style={styles.evolucaoLabel}>Evolução</Text>
+              <TextInput
+                style={styles.evolucaoInput}
+                multiline
+                placeholder="Escreva a evolução do atendimento..."
+                value={evolucaoTexto}
+                onChangeText={setEvolucaoTexto}
+                textAlignVertical="top"
+              />
+              <Pressable style={styles.botao} onPress={onSalvarEvolucao} disabled={acaoEmAndamento}>
+                {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar evolução</Text>}
+              </Pressable>
+            </View>
+          )}
+        </ScrollView>
+      )}
+    </KeyboardAvoidingView>
+  );
+}
+
+function LinhaDetalhe({ label, valor }: { label: string; valor: string }) {
+  return (
+    <View style={styles.linhaDetalhe}>
+      <Text style={styles.linhaDetalheLabel}>{label}</Text>
+      <Text style={styles.linhaDetalheValor}>{valor}</Text>
     </View>
   );
 }
@@ -242,6 +412,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
+  botaoSecundario: { backgroundColor: '#4F8FE8' },
   botaoTexto: { color: '#fff', fontSize: 16, fontWeight: '600' },
   erro: { color: '#D64545', fontSize: 13, marginBottom: 8 },
   erroLista: { paddingHorizontal: 20, marginTop: 8 },
@@ -256,6 +427,7 @@ const styles = StyleSheet.create({
   headerTitulo: { fontSize: 22, fontWeight: '700', color: '#0C2A30' },
   headerSub: { fontSize: 13, color: '#7A9296', marginTop: 2 },
   sair: { color: '#D64545', fontWeight: '600' },
+  voltar: { color: '#16C7B7', fontWeight: '600', fontSize: 16 },
 
   lista: { paddingHorizontal: 16, paddingBottom: 40 },
   vazio: { textAlign: 'center', color: '#7A9296', marginTop: 40 },
@@ -274,4 +446,25 @@ const styles = StyleSheet.create({
   detalhe: { fontSize: 12.5, color: '#7A9296', marginTop: 2 },
   badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   badgeTexto: { color: '#fff', fontSize: 11, fontWeight: '700' },
+
+  detalheScroll: { paddingHorizontal: 20, paddingBottom: 40 },
+  detalheTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  detalhePaciente: { fontSize: 20, fontWeight: '700', color: '#0C2A30', flexShrink: 1, marginRight: 10 },
+  detalheCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 16 },
+  linhaDetalhe: { marginBottom: 10 },
+  linhaDetalheLabel: { fontSize: 11.5, color: '#7A9296', textTransform: 'uppercase', letterSpacing: 0.4 },
+  linhaDetalheValor: { fontSize: 15, color: '#0C2A30', marginTop: 2 },
+
+  evolucaoBox: { marginTop: 8 },
+  evolucaoLabel: { fontSize: 13, fontWeight: '700', color: '#0C2A30', marginBottom: 8 },
+  evolucaoInput: {
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E1E8EA',
+    padding: 14,
+    minHeight: 140,
+    fontSize: 15,
+    marginBottom: 10,
+  },
 });
