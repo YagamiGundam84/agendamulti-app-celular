@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
+import DateTimePicker from '@react-native-community/datetimepicker';
 
 // Fase 1 do app (03/12/2026): login do profissional + agenda do dia +
 // detalhe do agendamento (confirmar presenca, iniciar atendimento,
@@ -49,6 +50,9 @@ type AgendamentoDetalhe = {
   id: number;
   horario_inicio: string;
   horario_fim: string;
+  data: string;
+  dt_inicial: string;
+  dt_final: string;
   estado: string;
   estado_cor: string;
   atendimento_finalizado: boolean;
@@ -60,6 +64,7 @@ type AgendamentoDetalhe = {
   profissional: string;
   chegou_em: string | null;
   pode_confirmar: boolean;
+  pode_editar: boolean;
   atendimento_id: number | null;
   evolucao_texto: string | null;
   financeiro: Financeiro;
@@ -67,6 +72,18 @@ type AgendamentoDetalhe = {
 
 function formatarMoeda(valor: number): string {
   return `R$ ${valor.toFixed(2).replace('.', ',')}`;
+}
+
+// "Y-m-d H:i:s" (como o PHP manda) <-> Date, sem depender de como cada
+// motor JS interpreta espaço vs "T" no meio da string (inconsistente
+// entre engines) -- normaliza pra ISO antes de criar o Date.
+function paraData(dataHoraSql: string): Date {
+  return new Date(dataHoraSql.replace(' ', 'T'));
+}
+
+function paraDataHoraSql(data: Date): string {
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${data.getFullYear()}-${p2(data.getMonth() + 1)}-${p2(data.getDate())} ${p2(data.getHours())}:${p2(data.getMinutes())}:00`;
 }
 
 async function chamarApi(acao: string, token: string | null, dados: Record<string, any> = {}, metodo: 'GET' | 'POST' = 'POST') {
@@ -261,6 +278,12 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false);
   const [evolucaoTexto, setEvolucaoTexto] = useState('');
 
+  const [editando, setEditando] = useState(false);
+  const [editInicio, setEditInicio] = useState(new Date());
+  const [editFim, setEditFim] = useState(new Date());
+  const [editObservacao, setEditObservacao] = useState('');
+  const [pickerAberto, setPickerAberto] = useState<'data' | 'inicio' | 'fim' | null>(null);
+
   const carregar = useCallback(async () => {
     setCarregando(true);
     setErro('');
@@ -269,6 +292,9 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
       delete resp.ok;
       setDados(resp as AgendamentoDetalhe);
       setEvolucaoTexto(resp.evolucao_texto || '');
+      setEditInicio(paraData(resp.dt_inicial));
+      setEditFim(paraData(resp.dt_final));
+      setEditObservacao(resp.observacao || '');
     } catch (e: any) {
       setErro(e.message);
     } finally {
@@ -375,6 +401,51 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
     ]);
   }
 
+  function onMudarData(_event: any, novaData?: Date) {
+    setPickerAberto(null);
+    if (!novaData) return;
+    // Mantém a hora de cada campo, só troca o dia (igual pros 2campos).
+    const aplicarData = (base: Date) => {
+      const novo = new Date(base);
+      novo.setFullYear(novaData.getFullYear(), novaData.getMonth(), novaData.getDate());
+      return novo;
+    };
+    setEditInicio(aplicarData(editInicio));
+    setEditFim(aplicarData(editFim));
+  }
+
+  function onMudarHoraInicio(_event: any, novaHora?: Date) {
+    setPickerAberto(null);
+    if (novaHora) setEditInicio(novaHora);
+  }
+
+  function onMudarHoraFim(_event: any, novaHora?: Date) {
+    setPickerAberto(null);
+    if (novaHora) setEditFim(novaHora);
+  }
+
+  async function onSalvarEdicao() {
+    if (editFim.getTime() <= editInicio.getTime()) {
+      Alert.alert('Horário inválido', 'O horário final precisa ser depois do inicial.');
+      return;
+    }
+    setAcaoEmAndamento(true);
+    try {
+      await chamarApi('agendamento_editar', token, {
+        id,
+        dt_inicial: paraDataHoraSql(editInicio),
+        dt_final: paraDataHoraSql(editFim),
+        observacao: editObservacao,
+      });
+      setEditando(false);
+      await carregar();
+    } catch (e: any) {
+      Alert.alert('Não foi possível salvar', e.message);
+    } finally {
+      setAcaoEmAndamento(false);
+    }
+  }
+
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="dark" />
@@ -382,6 +453,11 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
         <Pressable onPress={onVoltar} hitSlop={10}>
           <Text style={styles.voltar}>‹ Agenda</Text>
         </Pressable>
+        {!!dados?.pode_editar && !editando && (
+          <Pressable onPress={() => setEditando(true)} hitSlop={10}>
+            <Text style={styles.voltar}>Editar</Text>
+          </Pressable>
+        )}
       </View>
 
       {carregando && (
@@ -401,91 +477,158 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
             </View>
           </View>
 
-          <View style={styles.detalheCard}>
-            <LinhaDetalhe label="Horário" valor={`${dados.horario_inicio} – ${dados.horario_fim}`} />
-            <LinhaDetalhe label="Telefone" valor={dados.paciente_telefone || '—'} />
-            <LinhaDetalhe label="Idade" valor={dados.paciente_idade != null ? `${dados.paciente_idade} anos` : '—'} />
-            <LinhaDetalhe label="Agenda" valor={dados.agenda} />
-            <LinhaDetalhe label="Profissional" valor={dados.profissional} />
-            {!!dados.observacao && <LinhaDetalhe label="Observação" valor={dados.observacao} />}
-          </View>
-
-          <View style={styles.detalheCard}>
-            <Text style={styles.financeiroTitulo}>Financeiro</Text>
-            <View style={[styles.badge, styles.badgeFinanceiro, { backgroundColor: dados.financeiro.status_cor }]}>
-              <Text style={styles.badgeTexto}>{dados.financeiro.status_texto}</Text>
+          {!editando ? (
+            <View style={styles.detalheCard}>
+              <LinhaDetalhe label="Data" valor={dados.data} />
+              <LinhaDetalhe label="Horário" valor={`${dados.horario_inicio} – ${dados.horario_fim}`} />
+              <LinhaDetalhe label="Telefone" valor={dados.paciente_telefone || '—'} />
+              <LinhaDetalhe label="Idade" valor={dados.paciente_idade != null ? `${dados.paciente_idade} anos` : '—'} />
+              <LinhaDetalhe label="Agenda" valor={dados.agenda} />
+              <LinhaDetalhe label="Profissional" valor={dados.profissional} />
+              {!!dados.observacao && <LinhaDetalhe label="Observação" valor={dados.observacao} />}
             </View>
-            {!!dados.financeiro.resumo && <Text style={styles.financeiroResumo}>{dados.financeiro.resumo}</Text>}
-            {dados.financeiro.procedimentos.map((proc, i) => (
-              <View key={i} style={styles.procedimentoLinha}>
-                <Text style={styles.procedimentoNome}>
-                  {proc.quantidade}x {proc.nome}
+          ) : (
+            <View style={styles.detalheCard}>
+              <Text style={styles.financeiroTitulo}>Editar agendamento</Text>
+
+              <Text style={styles.linhaDetalheLabel}>Data</Text>
+              <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('data')}>
+                <Text style={styles.campoEditavelTexto}>
+                  {editInicio.toLocaleDateString('pt-BR')}
                 </Text>
-                <Text style={styles.procedimentoValor}>{formatarMoeda(proc.valor_total)}</Text>
-              </View>
-            ))}
-            {!dados.financeiro.resumo && dados.financeiro.procedimentos.length === 0 && (
-              <Text style={styles.financeiroResumo}>Nenhum procedimento lançado.</Text>
-            )}
-          </View>
-
-          <Pressable
-            style={[styles.botao, styles.botaoSecundario, !!dados.chegou_em && styles.botaoAtivo]}
-            onPress={onAguardandoRecepcao}
-            disabled={acaoEmAndamento}
-          >
-            {acaoEmAndamento ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.botaoTexto}>
-                {dados.chegou_em ? '✓ Aguardando na recepção' : 'Marcar aguardando na recepção'}
-              </Text>
-            )}
-          </Pressable>
-
-          {dados.pode_confirmar && (
-            <Pressable style={styles.botao} onPress={onConfirmarPresenca} disabled={acaoEmAndamento}>
-              {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Confirmar presença</Text>}
-            </Pressable>
-          )}
-
-          {!dados.atendimento_id && (
-            <Pressable style={[styles.botao, styles.botaoSecundario]} onPress={onIniciarAtendimento} disabled={acaoEmAndamento}>
-              {acaoEmAndamento ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.botaoTexto}>Iniciar atendimento</Text>
-              )}
-            </Pressable>
-          )}
-
-          {!!dados.atendimento_id && (
-            <View style={styles.evolucaoBox}>
-              <Text style={styles.evolucaoLabel}>
-                Evolução{dados.atendimento_finalizado ? ' (atendimento finalizado, mas ainda editável)' : ''}
-              </Text>
-              <TextInput
-                style={styles.evolucaoInput}
-                multiline
-                placeholder="Escreva a evolução do atendimento..."
-                value={evolucaoTexto}
-                onChangeText={setEvolucaoTexto}
-                textAlignVertical="top"
-              />
-              <Pressable style={styles.botao} onPress={onSalvarEvolucao} disabled={acaoEmAndamento}>
-                {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar evolução</Text>}
               </Pressable>
 
-              {!dados.atendimento_finalizado && (
-                <Pressable style={[styles.botao, styles.botaoFinalizar]} onPress={onFinalizarAtendimento} disabled={acaoEmAndamento}>
+              <View style={styles.editHorarioLinha}>
+                <View style={styles.editHorarioCampo}>
+                  <Text style={styles.linhaDetalheLabel}>Início</Text>
+                  <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('inicio')}>
+                    <Text style={styles.campoEditavelTexto}>
+                      {editInicio.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </Pressable>
+                </View>
+                <View style={styles.editHorarioCampo}>
+                  <Text style={styles.linhaDetalheLabel}>Fim</Text>
+                  <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('fim')}>
+                    <Text style={styles.campoEditavelTexto}>
+                      {editFim.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <Text style={[styles.linhaDetalheLabel, { marginTop: 10 }]}>Observação</Text>
+              <TextInput
+                style={[styles.evolucaoInput, { minHeight: 80, marginTop: 6 }]}
+                multiline
+                value={editObservacao}
+                onChangeText={setEditObservacao}
+                textAlignVertical="top"
+              />
+
+              {pickerAberto === 'data' && (
+                <DateTimePicker value={editInicio} mode="date" display="default" onChange={onMudarData} />
+              )}
+              {pickerAberto === 'inicio' && (
+                <DateTimePicker value={editInicio} mode="time" display="default" onChange={onMudarHoraInicio} />
+              )}
+              {pickerAberto === 'fim' && (
+                <DateTimePicker value={editFim} mode="time" display="default" onChange={onMudarHoraFim} />
+              )}
+
+              <Pressable style={styles.botao} onPress={onSalvarEdicao} disabled={acaoEmAndamento}>
+                {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar alterações</Text>}
+              </Pressable>
+              <Pressable
+                style={[styles.botao, styles.botaoCancelar]}
+                onPress={() => setEditando(false)}
+                disabled={acaoEmAndamento}
+              >
+                <Text style={styles.botaoTexto}>Cancelar</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {!editando && (
+            <>
+              <View style={styles.detalheCard}>
+                <Text style={styles.financeiroTitulo}>Financeiro</Text>
+                <View style={[styles.badge, styles.badgeFinanceiro, { backgroundColor: dados.financeiro.status_cor }]}>
+                  <Text style={styles.badgeTexto}>{dados.financeiro.status_texto}</Text>
+                </View>
+                {!!dados.financeiro.resumo && <Text style={styles.financeiroResumo}>{dados.financeiro.resumo}</Text>}
+                {dados.financeiro.procedimentos.map((proc, i) => (
+                  <View key={i} style={styles.procedimentoLinha}>
+                    <Text style={styles.procedimentoNome}>
+                      {proc.quantidade}x {proc.nome}
+                    </Text>
+                    <Text style={styles.procedimentoValor}>{formatarMoeda(proc.valor_total)}</Text>
+                  </View>
+                ))}
+                {!dados.financeiro.resumo && dados.financeiro.procedimentos.length === 0 && (
+                  <Text style={styles.financeiroResumo}>Nenhum procedimento lançado.</Text>
+                )}
+              </View>
+
+              <Pressable
+                style={[styles.botao, styles.botaoSecundario, !!dados.chegou_em && styles.botaoAtivo]}
+                onPress={onAguardandoRecepcao}
+                disabled={acaoEmAndamento}
+              >
+                {acaoEmAndamento ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.botaoTexto}>
+                    {dados.chegou_em ? '✓ Aguardando na recepção' : 'Marcar aguardando na recepção'}
+                  </Text>
+                )}
+              </Pressable>
+
+              {dados.pode_confirmar && (
+                <Pressable style={styles.botao} onPress={onConfirmarPresenca} disabled={acaoEmAndamento}>
+                  {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Confirmar presença</Text>}
+                </Pressable>
+              )}
+
+              {!dados.atendimento_id && (
+                <Pressable style={[styles.botao, styles.botaoSecundario]} onPress={onIniciarAtendimento} disabled={acaoEmAndamento}>
                   {acaoEmAndamento ? (
                     <ActivityIndicator color="#fff" />
                   ) : (
-                    <Text style={styles.botaoTexto}>Finalizar atendimento</Text>
+                    <Text style={styles.botaoTexto}>Iniciar atendimento</Text>
                   )}
                 </Pressable>
               )}
-            </View>
+
+              {!!dados.atendimento_id && (
+                <View style={styles.evolucaoBox}>
+                  <Text style={styles.evolucaoLabel}>
+                    Evolução{dados.atendimento_finalizado ? ' (atendimento finalizado, mas ainda editável)' : ''}
+                  </Text>
+                  <TextInput
+                    style={styles.evolucaoInput}
+                    multiline
+                    placeholder="Escreva a evolução do atendimento..."
+                    value={evolucaoTexto}
+                    onChangeText={setEvolucaoTexto}
+                    textAlignVertical="top"
+                  />
+                  <Pressable style={styles.botao} onPress={onSalvarEvolucao} disabled={acaoEmAndamento}>
+                    {acaoEmAndamento ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar evolução</Text>}
+                  </Pressable>
+
+                  {!dados.atendimento_finalizado && (
+                    <Pressable style={[styles.botao, styles.botaoFinalizar]} onPress={onFinalizarAtendimento} disabled={acaoEmAndamento}>
+                      {acaoEmAndamento ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Text style={styles.botaoTexto}>Finalizar atendimento</Text>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -529,6 +672,7 @@ const styles = StyleSheet.create({
   botaoSecundario: { backgroundColor: '#4F8FE8' },
   botaoAtivo: { backgroundColor: '#2FB380' },
   botaoFinalizar: { backgroundColor: '#D64545' },
+  botaoCancelar: { backgroundColor: '#8696A6' },
   botaoTexto: { color: '#fff', fontSize: 16, fontWeight: '600' },
   erro: { color: '#D64545', fontSize: 13, marginBottom: 8 },
   erroLista: { paddingHorizontal: 20, marginTop: 8 },
@@ -597,4 +741,18 @@ const styles = StyleSheet.create({
   },
   procedimentoNome: { fontSize: 14, color: '#0C2A30', flexShrink: 1, marginRight: 8 },
   procedimentoValor: { fontSize: 14, fontWeight: '600', color: '#0C2A30' },
+
+  campoEditavel: {
+    backgroundColor: '#F4F7F8',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E1E8EA',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  campoEditavelTexto: { fontSize: 15, color: '#0C2A30' },
+  editHorarioLinha: { flexDirection: 'row', gap: 12, marginTop: 10 },
+  editHorarioCampo: { flex: 1 },
 });
