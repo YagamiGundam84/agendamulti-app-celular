@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "agendamulti-app",
+    "name": "Agenda Multi",
     "slug": "agendamulti-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,6 +10,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "br.com.agendamulti.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -24,6 +25,18 @@
     "plugins": [
       "expo-secure-store",
       "@react-native-community/datetimepicker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d404619f-a75d-4a5f-aa73-95d2982e4af9"
+      }
+    },
+    "owner": "agendamulti-1",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d404619f-a75d-4a5f-aa73-95d2982e4af9"
+    }
   }
 }
