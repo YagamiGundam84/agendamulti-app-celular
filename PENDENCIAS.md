@@ -102,16 +102,46 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `finalizar_atendimento` | Fecha o Atendimento, Agendamento vira Atendido, roda o financeiro. |
 | `agendamento_editar` | Muda data/horário/observação de um agendamento AVULSO (nunca série). |
 
+## Build e distribuição (03/12/2026) -- CONCLUÍDO
+
+✅ **App publicado como beta instalável direto, fora do Expo Go**:
+- Projeto EAS: `@agendamulti-1/agendamulti-app` (conta "agendamulti-1" no
+  Expo, NÃO "yagamygundam" -- essa é a conta pessoal/login, vazia de
+  projetos de propósito, não mexer/excluir). `android.package`:
+  `br.com.agendamulti.app`. Projeto antigo "yagamygundam" dentro de
+  "agendamulti-1" foi criado sozinho pelo túnel antes disso -- inofensivo,
+  ficou largado, não precisa excluir.
+- `eas.json`: perfil `preview` gera `.apk` direto (`buildType: apk`), não
+  o `.aab` que só serve pra Play Store.
+- **OTA (EAS Update) configurado desde o 1º build** -- `expo-updates`
+  instalado, `updates.url` e `runtimeVersion` em `app.json`. Ajustes de JS
+  futuros: `eas update` publica, apps já instalados buscam sozinhos.
+- 1º build: ~1h25 de fila (plano gratuito do Expo, "Free Tier Queue" --
+  normal, sem erro, só fila concorrida naquele horário; se isso incomodar
+  no dia a dia, existe plano pago pra pular a fila).
+- `.apk` baixado e commitado em `agendamulti/downloads/agendamulti.apk`
+  (66MB -- GitHub avisa que passa do recomendado de 50MB mas aceita; se
+  virar problema, considerar Git LFS no futuro).
+- Página `agendamulti.com.br/app.html` explica a instalação (aviso sobre
+  "fonte desconhecida" do Android) + botão de baixar. Link discreto "App
+  para Android (beta)" na tela de login (`LoginForm.php`, bloco
+  `.clinic-login-links`, junto com "Esqueci a senha"/"Parceiros").
+- **Nenhum segredo dentro do app** -- só o endereço público da API; a
+  chave que assina o login fica só no servidor.
+
 ## Próximos passos (retomar daqui)
 
-1. Testar os 4 itens implementados ainda não testados (aguardando
-   recepção, painel financeiro, finalizar atendimento, editar
-   agendamento) com o paciente de teste.
-2. No consultório, com mais tempo: gerar o 1º build de verdade via EAS
-   Build, já com OTA configurado.
-3. Colocar o link discreto de download no site.
-4. Depois disso, decidir o que entra a seguir na Fase 1 ou se já parte
-   pra Fase 2 (Primeiro Contato + cadastro de paciente).
+1. **Testar instalando pelo link de verdade** (não mais via túnel/Expo
+   Go) -- conferir tudo que já foi testado antes: login, agenda, detalhe,
+   confirmar presença, aguardando recepção, iniciar atendimento, evolução,
+   financeiro, finalizar atendimento, editar agendamento.
+2. Decidir o que entra a seguir na Fase 1 ou se já parte pra Fase 2
+   (Primeiro Contato + cadastro de paciente).
+3. Pra cada ajuste futuro de JS: `eas update --branch preview` publica
+   sem precisar gerar `.apk` novo. Só mudança nativa (nova lib com código
+   nativo, ícone, nome, permissão) exige build novo
+   (`eas build --platform android --profile preview`) + baixar e
+   substituir `downloads/agendamulti.apk` de novo.
 
 ## Repositório remoto
 
