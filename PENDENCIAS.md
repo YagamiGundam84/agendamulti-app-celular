@@ -172,6 +172,8 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `portal_perfil` | Nome e status do paciente logado. |
 | `portal_proximo_agendamento` | Próximo agendamento futuro do paciente (ou `proximo:null`). |
 | `portal_alterar_senha` | Troca a senha do paciente logado (sem pedir a atual). |
+| `portal_financeiro` | Lista de lançamentos do paciente (`filtro=` opcional: vencidas/vencer/em_aberto) + pendência mais urgente, boleto/NFS-e já como URL absoluta, `tem_pix`. |
+| `portal_financeiro_pix` | Payload Pix copia-e-cola (`lancamento_id=`) -- prioridade pro Pix do boleto, senão a chave Pix cadastrada do paciente. |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -302,13 +304,56 @@ e o novo funciona (tanto no app quanto no Portal web, já que é a mesma
 senha); sair e entrar de novo como profissional no mesmo aparelho pra
 confirmar que as duas sessões não se misturam.
 
+## Fase 4 -- Portal Financeiro, implementada 04/12/2026, pendente testar
+
+🆕 **Card "Financeiro" na tela do Portal do Paciente** (entre "Próximo
+agendamento" e "Senha de acesso"): reaproveita 100% a lógica de
+`ContaReceberPacienteList` (skill /financeiro) via as rotas
+`portal_financeiro`/`portal_financeiro_pix` -- nenhuma regra nova de
+cobrança, só reaproveitamento.
+
+- **Pendência urgente** em destaque no topo (vermelho se atrasada,
+  amarelo se vence nos próximos 7 dias -- mesma janela do
+  `ContaReceberPacienteList::HERO_JANELA_DIAS`), com botões "Baixar
+  boleto"/"Pagar com Pix" quando disponíveis.
+- **Filtros** (chips: Todos/Vencidas/À vencer/Em aberto) acima da lista.
+- **Lista de lançamentos**: data, parcela, clínica, valor, situação
+  (Pago/Atrasado/Em aberto) + 3 botões por linha (Boleto/NFS-e/Pix),
+  desativados (cinza, sem ação) quando não há o respectivo link/chave ou
+  o lançamento já está pago.
+- **Boleto/NFS-e**: abre a URL via `Linking.openURL` (navegador do
+  celular) -- sem endpoint de "baixar" separado, o app só repassa a
+  URL já resolvida pelo backend.
+- **Pix**: abre um modal com o código copia-e-cola num texto
+  selecionável (toque e segure pra copiar) -- sem QR code e sem lib de
+  clipboard nova de propósito (evita exigir um `.apk` novo via EAS
+  Build só pra isso; ver decisão abaixo). Prioridade: Pix do boleto
+  (reconciliado automático) primeiro, cai pra chave Pix cadastrada do
+  paciente só quando não há boleto emitido pro lançamento.
+- **"Enviar por e-mail" continua de fora** (decisão do usuário,
+  04/12/2026: não existe nem no Portal web ainda).
+
+🆕 **Decisão técnica**: nenhuma dependência nativa nova foi adicionada
+(sem `expo-clipboard`, sem geração de QR code) -- só componentes
+built-in do React Native (`Linking`, `Modal`, `<Text selectable>`), já
+que adicionar lib nativa exigiria build novo via EAS Build (não dá pra
+publicar só via OTA).
+
+**Testar**: abrir o Portal como paciente com cobrança pendente e
+conferir que a pendência urgente aparece certinho (atrasada vs. a
+vencer); baixar um boleto e conferir que abre o PDF certo; ver uma
+NFS-e; pedir o Pix de uma cobrança com boleto e de uma sem boleto
+(usando a chave cadastrada) e conferir que o código copia-e-cola é
+válido no banco; trocar os filtros e conferir que a lista muda; conferir
+que lançamento já pago não oferece mais boleto/Pix.
+
 ## Próximos passos (retomar daqui)
 
-1. **Testar a Fase 2 (convênio/procedimento/repetição) e a Fase 3
-   (Portal do Paciente)** -- ver itens "Testar" de cada seção acima.
+1. **Testar a Fase 2 (convênio/procedimento/repetição), a Fase 3
+   (Portal do Paciente) e a Fase 4 (Portal Financeiro)** -- ver itens
+   "Testar" de cada seção acima.
 2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
-   "Fases planejadas"): Fase 4 (Portal -- Financeiro: boleto/Pix/nota
-   fiscal).
+   "Fases planejadas"): Fase 5 (Portal -- cadastro com aprovação).
 3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo
