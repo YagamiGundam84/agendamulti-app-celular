@@ -4,6 +4,8 @@ import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -94,6 +96,34 @@ type ProximoAgendamentoPaciente = {
   estado: string;
 };
 
+type LancamentoPaciente = {
+  id: number;
+  conta_id: number;
+  dt_vencimento: string;
+  dt_pagamento: string | null;
+  parcela: string | null;
+  valor: number;
+  clinica_nome: string;
+  pago: boolean;
+  atrasado: boolean;
+  boleto_url: string | null;
+  nfs_url: string | null;
+  tem_pix: boolean;
+};
+
+type PendenciaUrgente = {
+  lancamento_id: number;
+  dt_vencimento: string;
+  valor: number;
+  atrasado: boolean;
+  clinica_nome: string;
+  descricao: string;
+  boleto_url: string | null;
+  tem_pix: boolean;
+};
+
+type FiltroFinanceiro = '' | 'vencidas' | 'vencer' | 'em_aberto';
+
 function formatarMoeda(valor: number): string {
   return `R$ ${valor.toFixed(2).replace('.', ',')}`;
 }
@@ -108,6 +138,11 @@ function paraData(dataHoraSql: string): Date {
 function paraDataHoraSql(data: Date): string {
   const p2 = (n: number) => String(n).padStart(2, '0');
   return `${data.getFullYear()}-${p2(data.getMonth() + 1)}-${p2(data.getDate())} ${p2(data.getHours())}:${p2(data.getMinutes())}:00`;
+}
+
+function formatarDataBr(dataSql: string): string {
+  const [ano, mes, dia] = dataSql.split('-');
+  return `${dia}/${mes}/${ano}`;
 }
 
 function paraDataSimples(data: Date): string {
@@ -1472,6 +1507,59 @@ function TelaPortalPaciente({
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [salvandoSenha, setSalvandoSenha] = useState(false);
 
+  // Fase 4 (04/12/2026): Financeiro -- boleto/Pix/nota fiscal, mesma
+  // regra de ContaReceberPacienteList. "Enviar por e-mail" fica de fora
+  // (não existe nem no Portal web ainda).
+  const [filtroFinanceiro, setFiltroFinanceiro] = useState<FiltroFinanceiro>('');
+  const [lancamentos, setLancamentos] = useState<LancamentoPaciente[]>([]);
+  const [pendenciaUrgente, setPendenciaUrgente] = useState<PendenciaUrgente | null>(null);
+  const [carregandoFinanceiro, setCarregandoFinanceiro] = useState(true);
+  const [erroFinanceiro, setErroFinanceiro] = useState('');
+  const [buscandoPix, setBuscandoPix] = useState(false);
+  const [pixAberto, setPixAberto] = useState<{ payload: string; info_msg: string; valor: number } | null>(null);
+
+  const carregarFinanceiro = useCallback(
+    async (filtro: FiltroFinanceiro) => {
+      setCarregandoFinanceiro(true);
+      setErroFinanceiro('');
+      try {
+        const resp = await chamarApi('portal_financeiro', token, filtro ? { filtro } : {}, 'GET');
+        setLancamentos(resp.lancamentos);
+        setPendenciaUrgente(resp.pendencia_urgente);
+      } catch (e: any) {
+        setErroFinanceiro(e.message);
+      } finally {
+        setCarregandoFinanceiro(false);
+      }
+    },
+    [token]
+  );
+
+  useEffect(() => {
+    carregarFinanceiro(filtroFinanceiro);
+  }, [carregarFinanceiro, filtroFinanceiro]);
+
+  async function onAbrirLink(url: string | null) {
+    if (!url) return;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Não foi possível abrir', 'Tente novamente em instantes.');
+    }
+  }
+
+  async function onVerPix(lancamentoId: number) {
+    setBuscandoPix(true);
+    try {
+      const resp = await chamarApi('portal_financeiro_pix', token, { lancamento_id: lancamentoId }, 'GET');
+      setPixAberto({ payload: resp.payload, info_msg: resp.info_msg, valor: resp.valor });
+    } catch (e: any) {
+      Alert.alert('Pix indisponível', e.message);
+    } finally {
+      setBuscandoPix(false);
+    }
+  }
+
   const carregarProximo = useCallback(async () => {
     setCarregando(true);
     setErro('');
@@ -1560,6 +1648,103 @@ function TelaPortalPaciente({
         </View>
 
         <View style={styles.detalheCard}>
+          <Text style={styles.financeiroTitulo}>Financeiro</Text>
+
+          {pendenciaUrgente && (
+            <View style={pendenciaUrgente.atrasado ? styles.pacHeroAtrasado : styles.pacHeroAVencer}>
+              <Text style={styles.pacHeroTitulo}>
+                {pendenciaUrgente.atrasado ? 'Pagamento atrasado' : 'Falta só o pagamento'}
+              </Text>
+              {!!pendenciaUrgente.descricao && <Text style={styles.pacHeroDescricao}>{pendenciaUrgente.descricao}</Text>}
+              <Text style={styles.pacHeroValor}>{formatarMoeda(pendenciaUrgente.valor)}</Text>
+              <Text style={styles.linhaDetalheLabel}>
+                {pendenciaUrgente.atrasado ? 'Venceu em ' : 'Pague até '}
+                {formatarDataBr(pendenciaUrgente.dt_vencimento)}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                {!!pendenciaUrgente.boleto_url && (
+                  <Pressable style={styles.pacHeroBtn} onPress={() => onAbrirLink(pendenciaUrgente.boleto_url)}>
+                    <Text style={styles.pacHeroBtnTexto}>Baixar boleto</Text>
+                  </Pressable>
+                )}
+                {pendenciaUrgente.tem_pix && (
+                  <Pressable style={[styles.pacHeroBtn, styles.pacHeroBtnSecundario]} onPress={() => onVerPix(pendenciaUrgente.lancamento_id)}>
+                    <Text style={styles.pacHeroBtnTexto}>Pagar com Pix</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          )}
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 10 }}>
+            {(
+              [
+                ['', 'Todos'],
+                ['vencidas', 'Vencidas'],
+                ['vencer', 'À vencer'],
+                ['em_aberto', 'Em aberto'],
+              ] as [FiltroFinanceiro, string][]
+            ).map(([valor, rotulo]) => (
+              <Pressable
+                key={valor}
+                style={[styles.agendaChip, filtroFinanceiro === valor && styles.agendaChipSelecionado]}
+                onPress={() => setFiltroFinanceiro(valor)}
+              >
+                <Text style={[styles.agendaChipTexto, filtroFinanceiro === valor && styles.agendaChipTextoSelecionado]}>
+                  {rotulo}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {carregandoFinanceiro && <ActivityIndicator color="#16C7B7" style={{ marginTop: 10 }} />}
+          {!carregandoFinanceiro && !!erroFinanceiro && <Text style={styles.erro}>{erroFinanceiro}</Text>}
+          {!carregandoFinanceiro && !erroFinanceiro && lancamentos.length === 0 && (
+            <Text style={styles.linhaDetalheValor}>Nenhum lançamento para este filtro.</Text>
+          )}
+
+          {!carregandoFinanceiro &&
+            lancamentos.map((l) => (
+              <View key={l.id} style={styles.pacLancamentoItem}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.resultadoPacienteNome}>
+                    {formatarDataBr(l.dt_vencimento)} {l.parcela ? `· Parc. ${l.parcela}` : ''}
+                  </Text>
+                  <Text style={styles.resultadoPacienteDetalhe}>
+                    {l.clinica_nome || '-'} · {formatarMoeda(l.valor)}
+                  </Text>
+                  <Text style={l.pago ? styles.pacBadgePago : l.atrasado ? styles.pacBadgeAtrasado : styles.pacBadgeAberto}>
+                    {l.pago ? 'Pago' : l.atrasado ? 'Atrasado' : 'Em aberto'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Pressable
+                    style={[styles.pacIconBtn, !l.boleto_url && styles.pacIconBtnDesativado]}
+                    disabled={!l.boleto_url}
+                    onPress={() => onAbrirLink(l.boleto_url)}
+                  >
+                    <Text style={[styles.pacIconBtnTexto, !l.boleto_url && styles.pacIconBtnTextoDesativado]}>Boleto</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.pacIconBtn, !l.nfs_url && styles.pacIconBtnDesativado]}
+                    disabled={!l.nfs_url}
+                    onPress={() => onAbrirLink(l.nfs_url)}
+                  >
+                    <Text style={[styles.pacIconBtnTexto, !l.nfs_url && styles.pacIconBtnTextoDesativado]}>NFS-e</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.pacIconBtn, !l.tem_pix && styles.pacIconBtnDesativado]}
+                    disabled={!l.tem_pix || buscandoPix}
+                    onPress={() => onVerPix(l.id)}
+                  >
+                    <Text style={[styles.pacIconBtnTexto, !l.tem_pix && styles.pacIconBtnTextoDesativado]}>Pix</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+        </View>
+
+        <View style={styles.detalheCard}>
           <View style={styles.pacienteSelecionadoLinha}>
             <Text style={styles.financeiroTitulo}>Senha de acesso</Text>
             {!alterandoSenha && (
@@ -1610,6 +1795,29 @@ function TelaPortalPaciente({
           )}
         </View>
       </ScrollView>
+
+      <Modal visible={!!pixAberto} transparent animationType="fade" onRequestClose={() => setPixAberto(null)}>
+        <View style={styles.pacModalFundo}>
+          <View style={styles.pacModalCaixa}>
+            <Text style={styles.financeiroTitulo}>Pix para pagamento</Text>
+            {pixAberto && (
+              <>
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 8 }]}>{pixAberto.info_msg}</Text>
+                <Text style={[styles.pacHeroValor, { marginTop: 10 }]}>{formatarMoeda(pixAberto.valor)}</Text>
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 10, marginBottom: 4 }]}>
+                  Copie o código abaixo (toque e segure pra selecionar) e cole no Pix Copia e Cola do seu banco:
+                </Text>
+                <Text selectable style={styles.pacPixCodigo}>
+                  {pixAberto.payload}
+                </Text>
+              </>
+            )}
+            <Pressable style={styles.botao} onPress={() => setPixAberto(null)}>
+              <Text style={styles.botaoTexto}>Fechar</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1707,6 +1915,62 @@ const styles = StyleSheet.create({
   botaoTexto: { color: '#fff', fontSize: 16, fontWeight: '600' },
   erro: { color: '#D64545', fontSize: 13, marginBottom: 8 },
   erroLista: { paddingHorizontal: 20, marginTop: 8 },
+
+  pacHeroAtrasado: {
+    backgroundColor: '#FEE2E2',
+    borderLeftWidth: 4,
+    borderLeftColor: '#DC2626',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 14,
+  },
+  pacHeroAVencer: {
+    backgroundColor: '#FEF3C7',
+    borderLeftWidth: 4,
+    borderLeftColor: '#D97706',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 14,
+  },
+  pacHeroTitulo: { fontSize: 15, fontWeight: '700', color: '#0C2A30' },
+  pacHeroDescricao: { fontSize: 13, color: '#4A5A5D', marginTop: 2 },
+  pacHeroValor: { fontSize: 20, fontWeight: '700', color: '#0C2A30', marginTop: 6 },
+  pacHeroBtn: { backgroundColor: '#0C2A30', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 14 },
+  pacHeroBtnSecundario: { backgroundColor: '#8b5cf6' },
+  pacHeroBtnTexto: { color: '#fff', fontSize: 13, fontWeight: '600' },
+
+  pacLancamentoItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF2F3',
+    gap: 8,
+  },
+  pacBadgePago: { fontSize: 12, color: '#2FB380', fontWeight: '700', marginTop: 4 },
+  pacBadgeAtrasado: { fontSize: 12, color: '#D64545', fontWeight: '700', marginTop: 4 },
+  pacBadgeAberto: { fontSize: 12, color: '#D97706', fontWeight: '700', marginTop: 4 },
+  pacIconBtn: {
+    borderWidth: 1,
+    borderColor: '#16C7B7',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+  },
+  pacIconBtnDesativado: { borderColor: '#D9E1E3' },
+  pacIconBtnTexto: { fontSize: 11.5, color: '#0E8C7F', fontWeight: '600' },
+  pacIconBtnTextoDesativado: { color: '#9CA3AF' },
+
+  pacModalFundo: { flex: 1, backgroundColor: 'rgba(12,42,48,0.55)', justifyContent: 'center', padding: 24 },
+  pacModalCaixa: { backgroundColor: '#fff', borderRadius: 14, padding: 20 },
+  pacPixCodigo: {
+    backgroundColor: '#F3F4F6',
+    borderRadius: 8,
+    padding: 10,
+    fontSize: 12,
+    color: '#0C2A30',
+  },
 
   header: {
     flexDirection: 'row',
