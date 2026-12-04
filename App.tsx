@@ -802,6 +802,8 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
 
 type PacienteBusca = { id: number; nome: string; telefone: string | null; idade: number | null };
 type AgendaOpcao = { id: number; nome: string };
+type ProcedimentoOpcao = { id: number; nome: string };
+type ConvenioOpcao = { id: number; nome: string };
 
 // Fase 2 (04/12/2026, escopo reduzido de propósito -- decisão do usuário:
 // o app fica só com o básico/estável): cadastro de paciente SIMPLES
@@ -817,7 +819,7 @@ function TelaNovoAgendamento({
   onVoltar: () => void;
   onCriado: (data: string) => void;
 }) {
-  const [etapa, setEtapa] = useState<'paciente' | 'agenda'>('paciente');
+  const [etapa, setEtapa] = useState<'paciente' | 'agenda' | 'procedimento'>('paciente');
   const [erro, setErro] = useState('');
 
   const [buscaPaciente, setBuscaPaciente] = useState('');
@@ -842,6 +844,15 @@ function TelaNovoAgendamento({
   const [observacao, setObservacao] = useState('');
   const [pickerAberto, setPickerAberto] = useState<'data' | 'inicio' | 'fim' | null>(null);
   const [salvando, setSalvando] = useState(false);
+
+  const [procedimentos, setProcedimentos] = useState<ProcedimentoOpcao[]>([]);
+  const [convenios, setConvenios] = useState<ConvenioOpcao[]>([]);
+  const [carregandoOpcoes, setCarregandoOpcoes] = useState(false);
+  const [convenioSelecionado, setConvenioSelecionado] = useState<number | null>(null);
+  const [procedimentoSelecionado, setProcedimentoSelecionado] = useState<number | null>(null);
+  const [valor, setValor] = useState('');
+  const [buscandoValor, setBuscandoValor] = useState(false);
+  const [quantidadeSessoes, setQuantidadeSessoes] = useState('1');
 
   // Busca com debounce -- só dispara enquanto a pessoa digita, nunca
   // sozinho (mesma cautela de nunca recarregar nada sem o usuário pedir).
@@ -884,6 +895,56 @@ function TelaNovoAgendamento({
       })();
     }
   }, [etapa, agendas.length, carregandoAgendas, token]);
+
+  useEffect(() => {
+    if (etapa === 'procedimento' && agendaSelecionada && procedimentos.length === 0 && !carregandoOpcoes) {
+      (async () => {
+        setCarregandoOpcoes(true);
+        try {
+          const resp = await chamarApi('opcoes_procedimento', token, { agenda_id: agendaSelecionada }, 'GET');
+          setProcedimentos(resp.procedimentos);
+          setConvenios(resp.convenios);
+          if (resp.convenio_particular_id) {
+            setConvenioSelecionado(resp.convenio_particular_id);
+          } else if (resp.convenios.length === 1) {
+            setConvenioSelecionado(resp.convenios[0].id);
+          }
+        } catch (e: any) {
+          setErro(e.message);
+        } finally {
+          setCarregandoOpcoes(false);
+        }
+      })();
+    }
+  }, [etapa, agendaSelecionada, procedimentos.length, carregandoOpcoes, token]);
+
+  // Busca o valor cadastrado assim que convênio + procedimento estiverem
+  // escolhidos -- o profissional ainda pode ajustar na mão antes de salvar.
+  useEffect(() => {
+    if (!convenioSelecionado || !procedimentoSelecionado) return;
+    let cancelado = false;
+    (async () => {
+      setBuscandoValor(true);
+      try {
+        const resp = await chamarApi(
+          'procedimento_valor',
+          token,
+          { procedimento_id: procedimentoSelecionado, convenio_id: convenioSelecionado },
+          'GET'
+        );
+        if (!cancelado && resp.valor != null) {
+          setValor(String(resp.valor).replace('.', ','));
+        }
+      } catch {
+        // sem preço cadastrado pra essa combinação -- deixa em branco pro usuário preencher
+      } finally {
+        if (!cancelado) setBuscandoValor(false);
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [convenioSelecionado, procedimentoSelecionado, token]);
 
   function selecionarPaciente(p: { id: number; nome: string }) {
     setPacienteSelecionado(p);
@@ -936,12 +997,29 @@ function TelaNovoAgendamento({
     if (novaHora) setFim(novaHora);
   }
 
-  async function onCriarAgendamento() {
-    if (!pacienteSelecionado || !agendaSelecionada) return;
+  function onContinuarParaProcedimento() {
+    if (!agendaSelecionada) return;
     if (fim.getTime() <= inicio.getTime()) {
       Alert.alert('Horário inválido', 'O horário final precisa ser depois do inicial.');
       return;
     }
+    setErro('');
+    setEtapa('procedimento');
+  }
+
+  async function onCriarAgendamento() {
+    if (!pacienteSelecionado || !agendaSelecionada) return;
+    if (!convenioSelecionado || !procedimentoSelecionado) {
+      Alert.alert('Falta informação', 'Escolha o convênio e o procedimento -- sem isso o agendamento não tem valor pra cobrar depois.');
+      return;
+    }
+    const valorNumerico = parseFloat(valor.replace(',', '.'));
+    if (!valorNumerico || valorNumerico <= 0) {
+      Alert.alert('Valor inválido', 'Informe o valor do procedimento.');
+      return;
+    }
+    const qtdSessoes = Math.max(1, Math.min(52, parseInt(quantidadeSessoes, 10) || 1));
+
     setSalvando(true);
     setErro('');
     try {
@@ -951,7 +1029,14 @@ function TelaNovoAgendamento({
         dt_inicial: paraDataHoraSql(inicio),
         dt_final: paraDataHoraSql(fim),
         observacao,
+        procedimento_id: procedimentoSelecionado,
+        convenio_id: convenioSelecionado,
+        valor: valorNumerico,
+        quantidade_sessoes: qtdSessoes,
       });
+      if (resp.qtd_criados > 1) {
+        Alert.alert('Série criada', resp.mensagem);
+      }
       onCriado(resp.data);
     } catch (e: any) {
       Alert.alert('Não foi possível agendar', e.message);
@@ -1130,8 +1215,101 @@ function TelaNovoAgendamento({
 
             <Pressable
               style={styles.botao}
+              onPress={onContinuarParaProcedimento}
+              disabled={!agendaSelecionada}
+            >
+              <Text style={styles.botaoTexto}>Continuar</Text>
+            </Pressable>
+            <Pressable style={[styles.botao, styles.botaoCancelar]} onPress={onVoltar}>
+              <Text style={styles.botaoTexto}>Cancelar</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {etapa === 'procedimento' && pacienteSelecionado && (
+          <View style={styles.detalheCard}>
+            <View style={styles.pacienteSelecionadoLinha}>
+              <Text style={styles.financeiroTitulo}>3. Procedimento e valor</Text>
+              <Pressable onPress={() => setEtapa('agenda')}>
+                <Text style={styles.linkTexto}>Voltar</Text>
+              </Pressable>
+            </View>
+
+            {carregandoOpcoes && <ActivityIndicator color="#16C7B7" style={{ marginVertical: 10 }} />}
+
+            {!carregandoOpcoes && (
+              <>
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 10, marginBottom: 6 }]}>Convênio</Text>
+                {convenios.length === 0 && <Text style={styles.erro}>Nenhum convênio cadastrado pra essa clínica.</Text>}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {convenios.map((c) => (
+                    <Pressable
+                      key={c.id}
+                      style={[styles.agendaChip, convenioSelecionado === c.id && styles.agendaChipSelecionado]}
+                      onPress={() => setConvenioSelecionado(c.id)}
+                    >
+                      <Text style={[styles.agendaChipTexto, convenioSelecionado === c.id && styles.agendaChipTextoSelecionado]}>
+                        {c.nome}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 16, marginBottom: 6 }]}>Procedimento</Text>
+                {procedimentos.length === 0 && <Text style={styles.erro}>Nenhum procedimento ativo cadastrado pra essa clínica.</Text>}
+                {procedimentos.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    style={styles.resultadoPacienteItem}
+                    onPress={() => setProcedimentoSelecionado(p.id)}
+                  >
+                    <Text
+                      style={[
+                        styles.resultadoPacienteNome,
+                        procedimentoSelecionado === p.id && { color: '#0E8C7F' },
+                      ]}
+                    >
+                      {procedimentoSelecionado === p.id ? '✓ ' : ''}
+                      {p.nome}
+                    </Text>
+                  </Pressable>
+                ))}
+
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 16, marginBottom: 6 }]}>Valor (R$)</Text>
+                {buscandoValor && <ActivityIndicator color="#16C7B7" style={{ marginBottom: 8 }} />}
+                <TextInput
+                  style={styles.input}
+                  value={valor}
+                  onChangeText={setValor}
+                  placeholder="0,00"
+                  keyboardType="decimal-pad"
+                />
+
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 4, marginBottom: 6 }]}>
+                  Agendar em sequência (semanal)
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={quantidadeSessoes}
+                  onChangeText={setQuantidadeSessoes}
+                  placeholder="1"
+                  keyboardType="number-pad"
+                  maxLength={2}
+                />
+                <Text style={styles.avisoSerie}>
+                  {parseInt(quantidadeSessoes, 10) > 1
+                    ? `Cria ${parseInt(quantidadeSessoes, 10)} sessões, toda semana no mesmo dia e horário.`
+                    : 'Deixe 1 pra agendar só esta sessão, ou informe quantas semanas seguidas repetir.'}
+                </Text>
+              </>
+            )}
+
+            {!!erro && <Text style={styles.erro}>{erro}</Text>}
+
+            <Pressable
+              style={styles.botao}
               onPress={onCriarAgendamento}
-              disabled={salvando || !agendaSelecionada}
+              disabled={salvando || !convenioSelecionado || !procedimentoSelecionado}
             >
               {salvando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Criar agendamento</Text>}
             </Pressable>
