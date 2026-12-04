@@ -39,8 +39,9 @@ exclusivo do computador "SISTEMA"** — nunca vai entrar no app.
    04/12/2026, pendente testar — ver seção própria abaixo): cadastro de
    paciente SIMPLES, criar agendamento SIMPLES (sempre Avulso, sem
    Primeiro Contato), ver agenda de outros dias (não só hoje).
-3. **Fase 3 — Portal do Paciente: fundação** — login do paciente no app
-   (token próprio), ver próximo agendamento, alterar senha.
+3. **Fase 3 — Portal do Paciente: fundação** (IMPLEMENTADA 04/12/2026,
+   pendente testar — ver seção própria abaixo) — login do paciente no
+   app (token próprio), ver próximo agendamento, alterar senha.
 4. **Fase 4 — Portal: Financeiro** — ver/baixar boleto, Pix (código
    copia-e-cola) e nota fiscal; reaproveita a tela já madura
    `ContaReceberPacienteList` (resolve pra URL de PDF, não precisa de
@@ -167,6 +168,10 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `opcoes_procedimento` | Convênios/procedimentos da clínica da agenda + `convenio_particular_id` pra pré-selecionar. |
 | `procedimento_valor` | Valor cadastrado (`ProcedimentoPreco`) pra 1 procedimento+convênio, ou `null`. |
 | `agendamento_criar` | Cria agendamento novo, sempre Avulso, com convênio/procedimento/valor; `quantidade_sessoes` > 1 cria série semanal. |
+| `portal_login` | Login do PACIENTE (sessão separada, `usuario=`+`senha=` -> token próprio). |
+| `portal_perfil` | Nome e status do paciente logado. |
+| `portal_proximo_agendamento` | Próximo agendamento futuro do paciente (ou `proximo:null`). |
+| `portal_alterar_senha` | Troca a senha do paciente logado (sem pedir a atual). |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -265,13 +270,45 @@ qualquer conta que não fosse a 1 (SaaS admin). Corrigido no backend.
 novo com essa informação -- quem continuar com o token antigo (emitido
 antes do fix) continua vendo o mesmo erro até o próximo login.
 
+## Fase 3 -- fundação do Portal do Paciente, implementada 04/12/2026, pendente testar
+
+🆕 **Nova aba "Paciente" na tela de login** (ao lado de "Profissional"),
+sessão/token totalmente separados (`portal_login`, nunca mistura com o
+token de profissional -- mesma separação que já existe no desktop entre
+`LoginForm` e `LoginPacienteForm`). Login aceita o mesmo `usuario`/senha
+que o paciente já usa no Portal web.
+
+🆕 **Tela do Portal (paciente logado)**: card "Próximo agendamento"
+(data, horário, profissional, agenda, situação -- ou "Nenhum agendamento
+futuro"), reaproveitando a mesma consulta de
+`PacienteHomeService::loadReplaces()` (rota `portal_proximo_agendamento`).
+Card "Senha de acesso" com "Alterar senha" (nova senha + confirmação,
+mínimo 6 caracteres, sem pedir a senha atual -- mesma regra de
+`MinhaPagina::onAlterarSenha()` do desktop, inclusive o e-mail de
+credenciais novas quando o paciente tem e-mail cadastrado). Rota
+`portal_alterar_senha`.
+
+🆕 **Decisão técnica importante**: a sessão do paciente, de propósito,
+**não grava `TSession::setValue('logged', true)`** -- isso mantém o
+mesmo comportamento do Portal no navegador (onde o paciente nunca é
+"staff logado" pra fins de permissão) e evita o mesmo bug corrigido no
+login do profissional (`account_id` ausente derrubando qualquer rota que
+toque em `Clinica`).
+
+**Testar**: logar como paciente (usuário/senha reais do Portal), conferir
+que o próximo agendamento mostrado bate com o que aparece no Portal web;
+trocar a senha pelo app e conferir que o login antigo deixa de funcionar
+e o novo funciona (tanto no app quanto no Portal web, já que é a mesma
+senha); sair e entrar de novo como profissional no mesmo aparelho pra
+confirmar que as duas sessões não se misturam.
+
 ## Próximos passos (retomar daqui)
 
-1. **Testar a Fase 2 e o ajuste de convênio/procedimento/repetição**
-   (ver itens "Testar" acima).
+1. **Testar a Fase 2 (convênio/procedimento/repetição) e a Fase 3
+   (Portal do Paciente)** -- ver itens "Testar" de cada seção acima.
 2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
-   "Fases planejadas"): Fase 3 (Portal -- login do paciente, próximo
-   agendamento, alterar senha).
+   "Fases planejadas"): Fase 4 (Portal -- Financeiro: boleto/Pix/nota
+   fiscal).
 3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo
