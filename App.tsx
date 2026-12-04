@@ -32,6 +32,12 @@ const TOKEN_KEY = 'agendamulti_token';
 const LOGIN_SALVO_KEY = 'agendamulti_login_salvo';
 const SENHA_SALVA_KEY = 'agendamulti_senha_salva';
 const LEMBRAR_KEY = 'agendamulti_lembrar';
+// Fase 3 (04/12/2026): fundação do Portal do Paciente -- sessão SEPARADA
+// da de profissional (chave própria no SecureStore, token próprio vindo
+// de `portal_login`), mesma separação que já existe no desktop entre
+// LoginForm e LoginPacienteForm. Se os dois tokens existirem no mesmo
+// aparelho, o do profissional tem prioridade de exibição.
+const TOKEN_PACIENTE_KEY = 'agendamulti_token_paciente';
 
 type Agendamento = {
   id: number;
@@ -76,6 +82,16 @@ type AgendamentoDetalhe = {
   atendimento_id: number | null;
   evolucao_texto: string | null;
   financeiro: Financeiro;
+};
+
+type ProximoAgendamentoPaciente = {
+  id: number;
+  data: string;
+  hora_inicio: string;
+  hora_fim: string;
+  agenda: string;
+  profissional: string;
+  estado: string;
 };
 
 function formatarMoeda(valor: number): string {
@@ -128,6 +144,17 @@ export default function App() {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [lembrar, setLembrar] = useState(false);
 
+  // Fase 3: aba "Paciente" na mesma tela de login -- sessão/token
+  // totalmente separados do profissional (ver TOKEN_PACIENTE_KEY).
+  const [modoLogin, setModoLogin] = useState<'profissional' | 'paciente'>('profissional');
+  const [tokenPaciente, setTokenPaciente] = useState<string | null>(null);
+  const [nomePaciente, setNomePaciente] = useState('');
+  const [usuarioPaciente, setUsuarioPaciente] = useState('');
+  const [senhaPaciente, setSenhaPaciente] = useState('');
+  const [entrandoPaciente, setEntrandoPaciente] = useState(false);
+  const [erroLoginPaciente, setErroLoginPaciente] = useState('');
+  const [mostrarSenhaPaciente, setMostrarSenhaPaciente] = useState(false);
+
   const [agenda, setAgenda] = useState<Agendamento[]>([]);
   const [carregandoAgenda, setCarregandoAgenda] = useState(false);
   const [erroAgenda, setErroAgenda] = useState('');
@@ -139,10 +166,12 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const salvo = await SecureStore.getItemAsync(TOKEN_KEY);
-      if (salvo) {
-        setToken(salvo);
-      }
+      const [salvo, salvoPaciente] = await Promise.all([
+        SecureStore.getItemAsync(TOKEN_KEY),
+        SecureStore.getItemAsync(TOKEN_PACIENTE_KEY),
+      ]);
+      if (salvo) setToken(salvo);
+      if (salvoPaciente) setTokenPaciente(salvoPaciente);
       const lembrarSalvo = await SecureStore.getItemAsync(LEMBRAR_KEY);
       if (lembrarSalvo === '1') {
         const [loginSalvo, senhaSalva] = await Promise.all([
@@ -241,6 +270,34 @@ export default function App() {
     }
   }
 
+  async function onEntrarPaciente() {
+    setErroLoginPaciente('');
+    if (!usuarioPaciente.trim() || !senhaPaciente) {
+      setErroLoginPaciente('Informe usuário e senha.');
+      return;
+    }
+    setEntrandoPaciente(true);
+    try {
+      const dados = await chamarApi('portal_login', null, { usuario: usuarioPaciente.trim(), senha: senhaPaciente });
+      await SecureStore.setItemAsync(TOKEN_PACIENTE_KEY, dados.token);
+      setNomePaciente(dados.nome);
+      setTokenPaciente(dados.token);
+      setSenhaPaciente('');
+    } catch (e: any) {
+      setErroLoginPaciente(e.message);
+    } finally {
+      setEntrandoPaciente(false);
+    }
+  }
+
+  async function onSairPaciente() {
+    await SecureStore.deleteItemAsync(TOKEN_PACIENTE_KEY);
+    setTokenPaciente(null);
+    setNomePaciente('');
+    setUsuarioPaciente('');
+    setSenhaPaciente('');
+  }
+
   async function onSair() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
@@ -265,50 +322,114 @@ export default function App() {
     );
   }
 
+  if (!token && tokenPaciente) {
+    return <TelaPortalPaciente token={tokenPaciente} nome={nomePaciente} onSair={onSairPaciente} />;
+  }
+
   if (!token) {
     return (
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <StatusBar style="dark" />
         <View style={styles.loginBox}>
           <Text style={styles.titulo}>Agenda Multi</Text>
-          <Text style={styles.subtitulo}>Entre com seu usuário do sistema</Text>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Usuário"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={login}
-            onChangeText={setLogin}
-          />
-          <View style={styles.inputSenhaLinha}>
-            <TextInput
-              style={styles.inputSenhaCampo}
-              placeholder="Senha"
-              secureTextEntry={!mostrarSenha}
-              value={senha}
-              onChangeText={setSenha}
-              onSubmitEditing={onEntrar}
-            />
+          <View style={styles.abasLoginLinha}>
             <Pressable
-              style={styles.botaoOlho}
-              onPress={() => setMostrarSenha((v) => !v)}
-              accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              style={[styles.abaLogin, modoLogin === 'profissional' && styles.abaLoginAtiva]}
+              onPress={() => setModoLogin('profissional')}
             >
-              <Text style={styles.botaoOlhoTexto}>{mostrarSenha ? '🙈' : '👁️'}</Text>
+              <Text style={[styles.abaLoginTexto, modoLogin === 'profissional' && styles.abaLoginTextoAtivo]}>
+                Profissional
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.abaLogin, modoLogin === 'paciente' && styles.abaLoginAtiva]}
+              onPress={() => setModoLogin('paciente')}
+            >
+              <Text style={[styles.abaLoginTexto, modoLogin === 'paciente' && styles.abaLoginTextoAtivo]}>
+                Paciente
+              </Text>
             </Pressable>
           </View>
 
-          <Pressable style={styles.lembrarLinha} onPress={() => setLembrar((v) => !v)}>
-            <Switch value={lembrar} onValueChange={setLembrar} trackColor={{ true: '#16C7B7' }} />
-            <Text style={styles.lembrarTexto}>Lembrar usuário e senha</Text>
-          </Pressable>
+          {modoLogin === 'profissional' ? (
+            <>
+              <Text style={styles.subtitulo}>Entre com seu usuário do sistema</Text>
 
-          {!!erroLogin && <Text style={styles.erro}>{erroLogin}</Text>}
+              <TextInput
+                style={styles.input}
+                placeholder="Usuário"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={login}
+                onChangeText={setLogin}
+              />
+              <View style={styles.inputSenhaLinha}>
+                <TextInput
+                  style={styles.inputSenhaCampo}
+                  placeholder="Senha"
+                  secureTextEntry={!mostrarSenha}
+                  value={senha}
+                  onChangeText={setSenha}
+                  onSubmitEditing={onEntrar}
+                />
+                <Pressable
+                  style={styles.botaoOlho}
+                  onPress={() => setMostrarSenha((v) => !v)}
+                  accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                >
+                  <Text style={styles.botaoOlhoTexto}>{mostrarSenha ? '🙈' : '👁️'}</Text>
+                </Pressable>
+              </View>
 
-          <Pressable style={styles.botao} onPress={onEntrar} disabled={entrando}>
-            {entrando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Entrar</Text>}
-          </Pressable>
+              <Pressable style={styles.lembrarLinha} onPress={() => setLembrar((v) => !v)}>
+                <Switch value={lembrar} onValueChange={setLembrar} trackColor={{ true: '#16C7B7' }} />
+                <Text style={styles.lembrarTexto}>Lembrar usuário e senha</Text>
+              </Pressable>
+
+              {!!erroLogin && <Text style={styles.erro}>{erroLogin}</Text>}
+
+              <Pressable style={styles.botao} onPress={onEntrar} disabled={entrando}>
+                {entrando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Entrar</Text>}
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={styles.subtitulo}>Entre com seu usuário do Portal do Paciente</Text>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Usuário"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={usuarioPaciente}
+                onChangeText={setUsuarioPaciente}
+              />
+              <View style={styles.inputSenhaLinha}>
+                <TextInput
+                  style={styles.inputSenhaCampo}
+                  placeholder="Senha"
+                  secureTextEntry={!mostrarSenhaPaciente}
+                  value={senhaPaciente}
+                  onChangeText={setSenhaPaciente}
+                  onSubmitEditing={onEntrarPaciente}
+                />
+                <Pressable
+                  style={styles.botaoOlho}
+                  onPress={() => setMostrarSenhaPaciente((v) => !v)}
+                  accessibilityLabel={mostrarSenhaPaciente ? 'Ocultar senha' : 'Mostrar senha'}
+                >
+                  <Text style={styles.botaoOlhoTexto}>{mostrarSenhaPaciente ? '🙈' : '👁️'}</Text>
+                </Pressable>
+              </View>
+
+              {!!erroLoginPaciente && <Text style={styles.erro}>{erroLoginPaciente}</Text>}
+
+              <Pressable style={styles.botao} onPress={onEntrarPaciente} disabled={entrandoPaciente}>
+                {entrandoPaciente ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Entrar</Text>}
+              </Pressable>
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
     );
@@ -1323,6 +1444,176 @@ function TelaNovoAgendamento({
   );
 }
 
+// Fase 3 (04/12/2026, fundação do Portal do Paciente): ver o próximo
+// agendamento e alterar a senha. Sessão própria (`token` aqui é o token
+// do paciente, vindo de `portal_login` -- nunca o do profissional).
+// Páginas restritas por status (`em_negociacao`, mesma regra de
+// `MinhaPagina::onShow()` no desktop) ficam pras próximas fases, quando
+// o app tiver mais telas pra restringir.
+function TelaPortalPaciente({
+  token,
+  nome,
+  onSair,
+}: {
+  token: string;
+  nome: string;
+  onSair: () => void;
+}) {
+  const [proximo, setProximo] = useState<ProximoAgendamentoPaciente | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  // Sessão restaurada do SecureStore ao reabrir o app não guarda o nome
+  // (só o token) -- busca no perfil quando ele chegar vazio.
+  const [nomeCarregado, setNomeCarregado] = useState(nome);
+
+  const [alterandoSenha, setAlterandoSenha] = useState(false);
+  const [novaSenha, setNovaSenha] = useState('');
+  const [confSenha, setConfSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [salvandoSenha, setSalvandoSenha] = useState(false);
+
+  const carregarProximo = useCallback(async () => {
+    setCarregando(true);
+    setErro('');
+    try {
+      const resp = await chamarApi('portal_proximo_agendamento', token, {}, 'GET');
+      setProximo(resp.proximo);
+    } catch (e: any) {
+      setErro(e.message);
+    } finally {
+      setCarregando(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    carregarProximo();
+  }, [carregarProximo]);
+
+  useEffect(() => {
+    if (nomeCarregado) return;
+    (async () => {
+      try {
+        const resp = await chamarApi('portal_perfil', token, {}, 'GET');
+        setNomeCarregado(resp.nome);
+      } catch {
+        // sem nome pra mostrar -- não impede o resto da tela de funcionar
+      }
+    })();
+  }, [nomeCarregado, token]);
+
+  async function onSalvarSenha() {
+    if (!novaSenha || novaSenha.length < 6) {
+      Alert.alert('Senha inválida', 'A senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (novaSenha !== confSenha) {
+      Alert.alert('Senhas diferentes', 'A confirmação precisa ser igual à nova senha.');
+      return;
+    }
+    setSalvandoSenha(true);
+    try {
+      const resp = await chamarApi('portal_alterar_senha', token, { nova_senha: novaSenha, conf_senha: confSenha });
+      Alert.alert('Pronto', resp.mensagem);
+      setAlterandoSenha(false);
+      setNovaSenha('');
+      setConfSenha('');
+    } catch (e: any) {
+      Alert.alert('Não foi possível trocar a senha', e.message);
+    } finally {
+      setSalvandoSenha(false);
+    }
+  }
+
+  return (
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitulo}>Portal do Paciente</Text>
+          {!!nomeCarregado && <Text style={styles.headerSub}>Olá, {nomeCarregado}</Text>}
+        </View>
+        <Pressable onPress={onSair} hitSlop={10}>
+          <Text style={styles.sair}>Sair</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.detalheScroll}
+        refreshControl={<RefreshControl refreshing={carregando} onRefresh={carregarProximo} colors={['#16C7B7']} />}
+      >
+        <View style={styles.detalheCard}>
+          <Text style={styles.financeiroTitulo}>Próximo agendamento</Text>
+          {carregando && <ActivityIndicator color="#16C7B7" style={{ marginTop: 10 }} />}
+          {!carregando && !!erro && <Text style={styles.erro}>{erro}</Text>}
+          {!carregando && !erro && !proximo && (
+            <Text style={styles.linhaDetalheValor}>Nenhum agendamento futuro.</Text>
+          )}
+          {!carregando && proximo && (
+            <>
+              <LinhaDetalhe label="Data" valor={proximo.data} />
+              <LinhaDetalhe label="Horário" valor={`${proximo.hora_inicio} - ${proximo.hora_fim}`} />
+              <LinhaDetalhe label="Profissional" valor={proximo.profissional || '-'} />
+              <LinhaDetalhe label="Agenda" valor={proximo.agenda || '-'} />
+              <LinhaDetalhe label="Situação" valor={proximo.estado || '-'} />
+            </>
+          )}
+        </View>
+
+        <View style={styles.detalheCard}>
+          <View style={styles.pacienteSelecionadoLinha}>
+            <Text style={styles.financeiroTitulo}>Senha de acesso</Text>
+            {!alterandoSenha && (
+              <Pressable onPress={() => setAlterandoSenha(true)}>
+                <Text style={styles.linkTexto}>Alterar senha</Text>
+              </Pressable>
+            )}
+          </View>
+
+          {alterandoSenha && (
+            <>
+              <Text style={[styles.linhaDetalheLabel, { marginTop: 10, marginBottom: 6 }]}>Nova senha</Text>
+              <View style={styles.inputSenhaLinha}>
+                <TextInput
+                  style={styles.inputSenhaCampo}
+                  secureTextEntry={!mostrarSenha}
+                  value={novaSenha}
+                  onChangeText={setNovaSenha}
+                />
+                <Pressable style={styles.botaoOlho} onPress={() => setMostrarSenha((v) => !v)}>
+                  <Text style={styles.botaoOlhoTexto}>{mostrarSenha ? '🙈' : '👁️'}</Text>
+                </Pressable>
+              </View>
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Confirmar nova senha</Text>
+              <TextInput
+                style={styles.input}
+                secureTextEntry={!mostrarSenha}
+                value={confSenha}
+                onChangeText={setConfSenha}
+              />
+
+              <Pressable style={styles.botao} onPress={onSalvarSenha} disabled={salvandoSenha}>
+                {salvandoSenha ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar nova senha</Text>}
+              </Pressable>
+              <Pressable
+                style={[styles.botao, styles.botaoCancelar]}
+                onPress={() => {
+                  setAlterandoSenha(false);
+                  setNovaSenha('');
+                  setConfSenha('');
+                }}
+                disabled={salvandoSenha}
+              >
+                <Text style={styles.botaoTexto}>Cancelar</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
 function LinhaDetalhe({ label, valor }: { label: string; valor: string }) {
   return (
     <View style={styles.linhaDetalhe}>
@@ -1339,6 +1630,18 @@ const styles = StyleSheet.create({
   loginBox: { flex: 1, justifyContent: 'center', paddingHorizontal: 28 },
   titulo: { fontSize: 28, fontWeight: '700', color: '#0C2A30', textAlign: 'center' },
   subtitulo: { fontSize: 14, color: '#7A9296', textAlign: 'center', marginTop: 6, marginBottom: 28 },
+  abasLoginLinha: {
+    flexDirection: 'row',
+    backgroundColor: '#E6ECEE',
+    borderRadius: 10,
+    padding: 4,
+    marginTop: 18,
+    marginBottom: 6,
+  },
+  abaLogin: { flex: 1, paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
+  abaLoginAtiva: { backgroundColor: '#fff' },
+  abaLoginTexto: { fontSize: 14, color: '#7A9296', fontWeight: '600' },
+  abaLoginTextoAtivo: { color: '#0C2A30' },
   input: {
     backgroundColor: '#fff',
     color: '#0C2A30',
