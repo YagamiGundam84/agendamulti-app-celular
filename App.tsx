@@ -743,6 +743,7 @@ const styles = StyleSheet.create({
   subtitulo: { fontSize: 14, color: '#7A9296', textAlign: 'center', marginTop: 6, marginBottom: 28 },
   input: {
     backgroundColor: '#fff',
+    color: '#0C2A30',
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 14,
@@ -761,7 +762,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E1E8EA',
   },
-  inputSenhaCampo: { flex: 1, paddingVertical: 14, fontSize: 16 },
+  // Cor explícita -- sem isso, alguns Android (achado em MIUI/Xiaomi,
+  // 04/12/2026, Redmi Note 13 de teste) aplicam "modo escuro forçado" nos
+  // campos de texto nativos quando o app não declara uma cor, deixando o
+  // texto digitado branco em cima do fundo branco (senha/usuário
+  // invisíveis, mesmo com "mostrar senha" ativado).
+  inputSenhaCampo: { flex: 1, paddingVertical: 14, fontSize: 16, color: '#0C2A30' },
   botaoOlho: { paddingLeft: 10, paddingVertical: 8 },
   botaoOlhoTexto: { fontSize: 20 },
   lembrarLinha: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
@@ -831,6 +837,7 @@ const styles = StyleSheet.create({
   evolucaoLabel: { fontSize: 13, fontWeight: '700', color: '#0C2A30', marginBottom: 8 },
   evolucaoInput: {
     backgroundColor: '#fff',
+    color: '#0C2A30',
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#E1E8EA',
