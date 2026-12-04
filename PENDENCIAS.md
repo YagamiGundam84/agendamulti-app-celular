@@ -49,29 +49,33 @@ quando "Lembrar" está desligado). Primeiro recurso do app entregue 100% via
 OTA, sem gerar `.apk` novo — confirma que o fluxo de deploy automático (ver
 seção própria abaixo) funciona de ponta a ponta.
 
-🆕 **Implementado, ainda pendente de testar**:
-- "Marcar aguardando na recepção" (toggle; confirmação SÓ ao desmarcar).
-- Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
-  Avulso + status).
-- **"Finalizar atendimento"** (com confirmação antes).
+✅ **Confirmado pelo usuário (04/12/2026): editar agendamento, tanto único
+quanto de série recorrente, "funcionou perfeitamente".**
 - **Editar agendamento** (botão "Editar" no detalhe, só não aparece se já
   tiver Atendimento iniciado): muda data, horário de início/fim (seletor
   nativo de data/hora, `@react-native-community/datetimepicker`) e
   observação. Reaproveita `Agendamento::validate()` do sistema (bloqueio
   de agenda/intervalo/choque de horário), mesma mensagem de erro do
   desktop.
-- 🆕 04/12/2026 — **Editar agendamento de SÉRIE RECORRENTE** (antes só
-  avulso): badge "🔁 Faz parte de uma série recorrente" no detalhe e no
-  formulário de edição (`parte_de_serie`, API). Ao salvar, se houver
-  sessões futuras da mesma série ainda sem Atendimento, a API devolve
+- **Editar agendamento de SÉRIE RECORRENTE** (antes só avulso): badge
+  "🔁 Faz parte de uma série recorrente" no detalhe e no formulário de
+  edição (`parte_de_serie`, API). Ao salvar, se houver sessões futuras da
+  mesma série ainda sem Atendimento, a API devolve
   `pergunta_serie`+`qtd_proximos` e o app pergunta (`Alert` Sim/Não) se
   aplica o novo horário a elas também — mesmo espírito do diálogo
   "Aplicar às próximas sessões?" do desktop (skill `/agenda` seção 2),
   mas só propaga HORÁRIO (mantendo a data de cada sessão): o app não edita
   plano/procedimento/profissional (painel financeiro é só leitura), então
   não há mais nada pra propagar. Sessão com conflito (bloqueio/choque na
-  agenda) é pulada sem quebrar as outras. Rota nova: `agendamento_aplicar_proximas`.
-  **Fecha a Fase 1.**
+  agenda) é pulada sem quebrar as outras. Rota `agendamento_aplicar_proximas`.
+
+**Fase 1 (rotina diária do profissional) está CONCLUÍDA E TESTADA.**
+
+🆕 **Implementado, ainda pendente de testar**:
+- "Marcar aguardando na recepção" (toggle; confirmação SÓ ao desmarcar).
+- Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
+  Avulso + status).
+- **"Finalizar atendimento"** (com confirmação antes).
 
 🐛 **Bugs achados e corrigidos nesta sessão**:
 1. Botão "Finalizar" não sumia depois de usado — trocado de depender de
