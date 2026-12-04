@@ -94,6 +94,11 @@ function paraDataHoraSql(data: Date): string {
   return `${data.getFullYear()}-${p2(data.getMonth() + 1)}-${p2(data.getDate())} ${p2(data.getHours())}:${p2(data.getMinutes())}:00`;
 }
 
+function paraDataSimples(data: Date): string {
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${data.getFullYear()}-${p2(data.getMonth() + 1)}-${p2(data.getDate())}`;
+}
+
 async function chamarApi(acao: string, token: string | null, dados: Record<string, any> = {}, metodo: 'GET' | 'POST' = 'POST') {
   const url = metodo === 'GET' ? `${API_URL}?acao=${acao}&${new URLSearchParams(dados).toString()}` : API_URL;
   const resp = await fetch(url, {
@@ -126,8 +131,11 @@ export default function App() {
   const [agenda, setAgenda] = useState<Agendamento[]>([]);
   const [carregandoAgenda, setCarregandoAgenda] = useState(false);
   const [erroAgenda, setErroAgenda] = useState('');
+  const [dataAgenda, setDataAgenda] = useState(new Date());
+  const [pickerDataAberto, setPickerDataAberto] = useState(false);
 
   const [agendamentoId, setAgendamentoId] = useState<number | null>(null);
+  const [criandoAgendamento, setCriandoAgendamento] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -149,11 +157,11 @@ export default function App() {
     })();
   }, []);
 
-  const carregarAgendaHoje = useCallback(async (tokenAtual: string) => {
+  const carregarAgenda = useCallback(async (tokenAtual: string, data: Date) => {
     setCarregandoAgenda(true);
     setErroAgenda('');
     try {
-      const dados = await chamarApi('agenda_hoje', tokenAtual, {}, 'GET');
+      const dados = await chamarApi('agenda_hoje', tokenAtual, { data: paraDataSimples(data) }, 'GET');
       setAgenda(dados.agendamentos);
     } catch (e: any) {
       setErroAgenda(e.message);
@@ -163,10 +171,40 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (token && agendamentoId === null) {
-      carregarAgendaHoje(token);
+    if (token && agendamentoId === null && !criandoAgendamento) {
+      carregarAgenda(token, dataAgenda);
     }
-  }, [token, agendamentoId, carregarAgendaHoje]);
+  }, [token, agendamentoId, criandoAgendamento, dataAgenda, carregarAgenda]);
+
+  function onMudarDataAgenda(_event: any, novaData?: Date) {
+    setPickerDataAberto(false);
+    if (novaData) setDataAgenda(novaData);
+  }
+
+  function onDiaAnterior() {
+    setDataAgenda((d) => {
+      const novo = new Date(d);
+      novo.setDate(novo.getDate() - 1);
+      return novo;
+    });
+  }
+
+  function onDiaSeguinte() {
+    setDataAgenda((d) => {
+      const novo = new Date(d);
+      novo.setDate(novo.getDate() + 1);
+      return novo;
+    });
+  }
+
+  function ehHoje(data: Date): boolean {
+    const hoje = new Date();
+    return (
+      data.getFullYear() === hoje.getFullYear() &&
+      data.getMonth() === hoje.getMonth() &&
+      data.getDate() === hoje.getDate()
+    );
+  }
 
   async function onEntrar() {
     setErroLogin('');
@@ -215,6 +253,8 @@ export default function App() {
       setSenha('');
     }
     setAgendamentoId(null);
+    setCriandoAgendamento(false);
+    setDataAgenda(new Date());
   }
 
   if (carregandoSessao) {
@@ -286,12 +326,25 @@ export default function App() {
     );
   }
 
+  if (criandoAgendamento) {
+    return (
+      <TelaNovoAgendamento
+        token={token}
+        onVoltar={() => setCriandoAgendamento(false)}
+        onCriado={(dataCriado) => {
+          setCriandoAgendamento(false);
+          setDataAgenda(paraData(dataCriado + ' 00:00:00'));
+        }}
+      />
+    );
+  }
+
   return (
     <View style={styles.container}>
       <StatusBar style="dark" />
       <View style={styles.header}>
         <View>
-          <Text style={styles.headerTitulo}>Agenda de hoje</Text>
+          <Text style={styles.headerTitulo}>{ehHoje(dataAgenda) ? 'Agenda de hoje' : 'Agenda do dia'}</Text>
           {!!nome && <Text style={styles.headerSub}>Olá, {nome}</Text>}
         </View>
         <Pressable onPress={onSair}>
@@ -299,14 +352,36 @@ export default function App() {
         </Pressable>
       </View>
 
+      <View style={styles.navDataLinha}>
+        <Pressable style={styles.navDataSeta} onPress={onDiaAnterior} hitSlop={10}>
+          <Text style={styles.navDataSetaTexto}>‹</Text>
+        </Pressable>
+        <Pressable style={styles.navDataCentro} onPress={() => setPickerDataAberto(true)}>
+          <Text style={styles.navDataTexto}>
+            {ehHoje(dataAgenda) ? 'Hoje · ' : ''}
+            {dataAgenda.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })}
+          </Text>
+        </Pressable>
+        <Pressable style={styles.navDataSeta} onPress={onDiaSeguinte} hitSlop={10}>
+          <Text style={styles.navDataSetaTexto}>›</Text>
+        </Pressable>
+        <Pressable style={styles.botaoNovoAgendamento} onPress={() => setCriandoAgendamento(true)}>
+          <Text style={styles.botaoNovoAgendamentoTexto}>+ Novo</Text>
+        </Pressable>
+      </View>
+
+      {pickerDataAberto && (
+        <DateTimePicker value={dataAgenda} mode="date" display="default" onChange={onMudarDataAgenda} />
+      )}
+
       {!!erroAgenda && <Text style={[styles.erro, styles.erroLista]}>{erroAgenda}</Text>}
 
       <FlatList
         data={agenda}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.lista}
-        refreshControl={<RefreshControl refreshing={carregandoAgenda} onRefresh={() => carregarAgendaHoje(token)} />}
-        ListEmptyComponent={!carregandoAgenda ? <Text style={styles.vazio}>Nenhum agendamento hoje.</Text> : undefined}
+        refreshControl={<RefreshControl refreshing={carregandoAgenda} onRefresh={() => carregarAgenda(token, dataAgenda)} />}
+        ListEmptyComponent={!carregandoAgenda ? <Text style={styles.vazio}>Nenhum agendamento neste dia.</Text> : undefined}
         renderItem={({ item }) => (
           <Pressable style={styles.card} onPress={() => setAgendamentoId(item.id)}>
             <Text style={styles.horario}>{item.horario}</Text>
@@ -725,6 +800,351 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
   );
 }
 
+type PacienteBusca = { id: number; nome: string; telefone: string | null; idade: number | null };
+type AgendaOpcao = { id: number; nome: string };
+
+// Fase 2 (04/12/2026, escopo reduzido de propósito -- decisão do usuário:
+// o app fica só com o básico/estável): cadastro de paciente SIMPLES
+// (só nome obrigatório) + agendamento SIMPLES (sempre Avulso, sem
+// procedimento/plano -- isso continua exclusivo do sistema desktop).
+// Primeiro Contato também continua só no desktop.
+function TelaNovoAgendamento({
+  token,
+  onVoltar,
+  onCriado,
+}: {
+  token: string;
+  onVoltar: () => void;
+  onCriado: (data: string) => void;
+}) {
+  const [etapa, setEtapa] = useState<'paciente' | 'agenda'>('paciente');
+  const [erro, setErro] = useState('');
+
+  const [buscaPaciente, setBuscaPaciente] = useState('');
+  const [buscando, setBuscando] = useState(false);
+  const [resultadosPaciente, setResultadosPaciente] = useState<PacienteBusca[]>([]);
+  const [pacienteSelecionado, setPacienteSelecionado] = useState<{ id: number; nome: string } | null>(null);
+
+  const [mostrandoCadastro, setMostrandoCadastro] = useState(false);
+  const [novoNome, setNovoNome] = useState('');
+  const [novoTelefone, setNovoTelefone] = useState('');
+  const [novoDocumento, setNovoDocumento] = useState('');
+  const [novoSexo, setNovoSexo] = useState<'M' | 'F' | ''>('');
+  const [novoDtNascimento, setNovoDtNascimento] = useState<Date | null>(null);
+  const [pickerNascimentoAberto, setPickerNascimentoAberto] = useState(false);
+  const [cadastrando, setCadastrando] = useState(false);
+
+  const [agendas, setAgendas] = useState<AgendaOpcao[]>([]);
+  const [carregandoAgendas, setCarregandoAgendas] = useState(false);
+  const [agendaSelecionada, setAgendaSelecionada] = useState<number | null>(null);
+  const [inicio, setInicio] = useState(new Date());
+  const [fim, setFim] = useState(new Date(Date.now() + 50 * 60000));
+  const [observacao, setObservacao] = useState('');
+  const [pickerAberto, setPickerAberto] = useState<'data' | 'inicio' | 'fim' | null>(null);
+  const [salvando, setSalvando] = useState(false);
+
+  // Busca com debounce -- só dispara enquanto a pessoa digita, nunca
+  // sozinho (mesma cautela de nunca recarregar nada sem o usuário pedir).
+  useEffect(() => {
+    if (buscaPaciente.trim().length < 2) {
+      setResultadosPaciente([]);
+      return;
+    }
+    let cancelado = false;
+    setBuscando(true);
+    const temporizador = setTimeout(async () => {
+      try {
+        const resp = await chamarApi('pacientes_buscar', token, { q: buscaPaciente.trim() }, 'GET');
+        if (!cancelado) setResultadosPaciente(resp.pacientes);
+      } catch (e: any) {
+        if (!cancelado) setErro(e.message);
+      } finally {
+        if (!cancelado) setBuscando(false);
+      }
+    }, 400);
+    return () => {
+      cancelado = true;
+      clearTimeout(temporizador);
+    };
+  }, [buscaPaciente, token]);
+
+  useEffect(() => {
+    if (etapa === 'agenda' && agendas.length === 0 && !carregandoAgendas) {
+      (async () => {
+        setCarregandoAgendas(true);
+        try {
+          const resp = await chamarApi('agendas_disponiveis', token, {}, 'GET');
+          setAgendas(resp.agendas);
+          if (resp.agendas.length === 1) setAgendaSelecionada(resp.agendas[0].id);
+        } catch (e: any) {
+          setErro(e.message);
+        } finally {
+          setCarregandoAgendas(false);
+        }
+      })();
+    }
+  }, [etapa, agendas.length, carregandoAgendas, token]);
+
+  function selecionarPaciente(p: { id: number; nome: string }) {
+    setPacienteSelecionado(p);
+    setErro('');
+    setEtapa('agenda');
+  }
+
+  async function onCadastrarPaciente() {
+    if (!novoNome.trim()) {
+      Alert.alert('Nome obrigatório', 'Informe o nome do paciente.');
+      return;
+    }
+    setCadastrando(true);
+    setErro('');
+    try {
+      const resp = await chamarApi('paciente_criar', token, {
+        nome: novoNome.trim(),
+        telefone: novoTelefone.trim(),
+        documento: novoDocumento.trim(),
+        sexo: novoSexo,
+        dt_nascimento: novoDtNascimento ? paraDataSimples(novoDtNascimento) : '',
+      });
+      selecionarPaciente({ id: resp.paciente_id, nome: resp.paciente_nome });
+    } catch (e: any) {
+      Alert.alert('Não foi possível cadastrar', e.message);
+    } finally {
+      setCadastrando(false);
+    }
+  }
+
+  function onMudarData(_event: any, novaData?: Date) {
+    setPickerAberto(null);
+    if (!novaData) return;
+    const aplicar = (base: Date) => {
+      const novo = new Date(base);
+      novo.setFullYear(novaData.getFullYear(), novaData.getMonth(), novaData.getDate());
+      return novo;
+    };
+    setInicio(aplicar(inicio));
+    setFim(aplicar(fim));
+  }
+
+  function onMudarInicio(_event: any, novaHora?: Date) {
+    setPickerAberto(null);
+    if (novaHora) setInicio(novaHora);
+  }
+
+  function onMudarFim(_event: any, novaHora?: Date) {
+    setPickerAberto(null);
+    if (novaHora) setFim(novaHora);
+  }
+
+  async function onCriarAgendamento() {
+    if (!pacienteSelecionado || !agendaSelecionada) return;
+    if (fim.getTime() <= inicio.getTime()) {
+      Alert.alert('Horário inválido', 'O horário final precisa ser depois do inicial.');
+      return;
+    }
+    setSalvando(true);
+    setErro('');
+    try {
+      const resp = await chamarApi('agendamento_criar', token, {
+        paciente_id: pacienteSelecionado.id,
+        agenda_id: agendaSelecionada,
+        dt_inicial: paraDataHoraSql(inicio),
+        dt_final: paraDataHoraSql(fim),
+        observacao,
+      });
+      onCriado(resp.data);
+    } catch (e: any) {
+      Alert.alert('Não foi possível agendar', e.message);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <StatusBar style="dark" />
+      <View style={styles.header}>
+        <Pressable onPress={onVoltar} hitSlop={10}>
+          <Text style={styles.voltar}>‹ Agenda</Text>
+        </Pressable>
+        <Text style={styles.headerSub}>Novo agendamento</Text>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.detalheScroll}>
+        {etapa === 'paciente' && (
+          <View style={styles.detalheCard}>
+            <Text style={styles.financeiroTitulo}>1. Escolha o paciente</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Buscar paciente pelo nome"
+              value={buscaPaciente}
+              onChangeText={setBuscaPaciente}
+              autoCorrect={false}
+            />
+            {buscando && <ActivityIndicator color="#16C7B7" style={{ marginBottom: 10 }} />}
+            {resultadosPaciente.map((p) => (
+              <Pressable key={p.id} style={styles.resultadoPacienteItem} onPress={() => selecionarPaciente(p)}>
+                <Text style={styles.resultadoPacienteNome}>{p.nome}</Text>
+                <Text style={styles.resultadoPacienteDetalhe}>
+                  {p.telefone || 'sem telefone'}
+                  {p.idade != null ? ` · ${p.idade} anos` : ''}
+                </Text>
+              </Pressable>
+            ))}
+
+            {!mostrandoCadastro ? (
+              <Pressable onPress={() => setMostrandoCadastro(true)} style={{ marginTop: 14 }}>
+                <Text style={styles.linkTexto}>+ Cadastrar novo paciente</Text>
+              </Pressable>
+            ) : (
+              <View style={{ marginTop: 16 }}>
+                <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Nome *</Text>
+                <TextInput style={styles.input} value={novoNome} onChangeText={setNovoNome} placeholder="Nome completo" />
+
+                <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Telefone</Text>
+                <TextInput
+                  style={styles.input}
+                  value={novoTelefone}
+                  onChangeText={setNovoTelefone}
+                  placeholder="(99) 9 9999-9999"
+                  keyboardType="phone-pad"
+                />
+
+                <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Data de nascimento</Text>
+                <Pressable style={styles.campoEditavel} onPress={() => setPickerNascimentoAberto(true)}>
+                  <Text style={styles.campoEditavelTexto}>
+                    {novoDtNascimento ? novoDtNascimento.toLocaleDateString('pt-BR') : 'Toque para escolher'}
+                  </Text>
+                </Pressable>
+                {pickerNascimentoAberto && (
+                  <DateTimePicker
+                    value={novoDtNascimento || new Date(2015, 0, 1)}
+                    mode="date"
+                    display="default"
+                    onChange={(_e, d) => {
+                      setPickerNascimentoAberto(false);
+                      if (d) setNovoDtNascimento(d);
+                    }}
+                  />
+                )}
+
+                <Text style={[styles.linhaDetalheLabel, { marginTop: 10, marginBottom: 6 }]}>Sexo</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                  {(['M', 'F'] as const).map((opcao) => (
+                    <Pressable
+                      key={opcao}
+                      style={[styles.agendaChip, novoSexo === opcao && styles.agendaChipSelecionado]}
+                      onPress={() => setNovoSexo(opcao)}
+                    >
+                      <Text style={[styles.agendaChipTexto, novoSexo === opcao && styles.agendaChipTextoSelecionado]}>
+                        {opcao === 'M' ? 'Masculino' : 'Feminino'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>CPF (opcional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={novoDocumento}
+                  onChangeText={setNovoDocumento}
+                  placeholder="000.000.000-00"
+                  keyboardType="numeric"
+                />
+
+                <Pressable style={styles.botao} onPress={onCadastrarPaciente} disabled={cadastrando}>
+                  {cadastrando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Salvar e continuar</Text>}
+                </Pressable>
+                <Pressable style={[styles.botao, styles.botaoCancelar]} onPress={() => setMostrandoCadastro(false)} disabled={cadastrando}>
+                  <Text style={styles.botaoTexto}>Cancelar</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        )}
+
+        {etapa === 'agenda' && pacienteSelecionado && (
+          <View style={styles.detalheCard}>
+            <View style={styles.pacienteSelecionadoLinha}>
+              <Text style={styles.financeiroTitulo}>2. Agenda e horário</Text>
+              <Pressable onPress={() => setEtapa('paciente')}>
+                <Text style={styles.linkTexto}>Trocar paciente</Text>
+              </Pressable>
+            </View>
+            <Text style={[styles.linhaDetalheValor, { marginBottom: 14 }]}>Paciente: {pacienteSelecionado.nome}</Text>
+
+            {carregandoAgendas && <ActivityIndicator color="#16C7B7" />}
+            {!carregandoAgendas && agendas.length === 0 && (
+              <Text style={styles.erro}>Nenhuma agenda disponível pra você.</Text>
+            )}
+            {agendas.map((a) => (
+              <Pressable
+                key={a.id}
+                style={[styles.agendaChip, agendaSelecionada === a.id && styles.agendaChipSelecionado, { marginBottom: 8 }]}
+                onPress={() => setAgendaSelecionada(a.id)}
+              >
+                <Text style={[styles.agendaChipTexto, agendaSelecionada === a.id && styles.agendaChipTextoSelecionado]}>
+                  {a.nome}
+                </Text>
+              </Pressable>
+            ))}
+
+            <Text style={[styles.linhaDetalheLabel, { marginTop: 14 }]}>Data</Text>
+            <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('data')}>
+              <Text style={styles.campoEditavelTexto}>{inicio.toLocaleDateString('pt-BR')}</Text>
+            </Pressable>
+
+            <View style={styles.editHorarioLinha}>
+              <View style={styles.editHorarioCampo}>
+                <Text style={styles.linhaDetalheLabel}>Início</Text>
+                <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('inicio')}>
+                  <Text style={styles.campoEditavelTexto}>
+                    {inicio.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                </Pressable>
+              </View>
+              <View style={styles.editHorarioCampo}>
+                <Text style={styles.linhaDetalheLabel}>Fim</Text>
+                <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('fim')}>
+                  <Text style={styles.campoEditavelTexto}>
+                    {fim.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <Text style={[styles.linhaDetalheLabel, { marginTop: 10 }]}>Observação</Text>
+            <TextInput
+              style={[styles.evolucaoInput, { minHeight: 70, marginTop: 6 }]}
+              multiline
+              value={observacao}
+              onChangeText={setObservacao}
+              textAlignVertical="top"
+            />
+
+            {pickerAberto === 'data' && <DateTimePicker value={inicio} mode="date" display="default" onChange={onMudarData} />}
+            {pickerAberto === 'inicio' && <DateTimePicker value={inicio} mode="time" display="default" onChange={onMudarInicio} />}
+            {pickerAberto === 'fim' && <DateTimePicker value={fim} mode="time" display="default" onChange={onMudarFim} />}
+
+            {!!erro && <Text style={styles.erro}>{erro}</Text>}
+
+            <Pressable
+              style={styles.botao}
+              onPress={onCriarAgendamento}
+              disabled={salvando || !agendaSelecionada}
+            >
+              {salvando ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Criar agendamento</Text>}
+            </Pressable>
+            <Pressable style={[styles.botao, styles.botaoCancelar]} onPress={onVoltar} disabled={salvando}>
+              <Text style={styles.botaoTexto}>Cancelar</Text>
+            </Pressable>
+          </View>
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
 function LinhaDetalhe({ label, valor }: { label: string; valor: string }) {
   return (
     <View style={styles.linhaDetalhe}>
@@ -783,6 +1203,26 @@ const styles = StyleSheet.create({
   botaoAtivo: { backgroundColor: '#2FB380' },
   botaoFinalizar: { backgroundColor: '#D64545' },
   botaoCancelar: { backgroundColor: '#8696A6' },
+  linkTexto: { color: '#16C7B7', fontWeight: '700', fontSize: 14 },
+  resultadoPacienteItem: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF2F3',
+  },
+  resultadoPacienteNome: { fontSize: 15, fontWeight: '600', color: '#0C2A30' },
+  resultadoPacienteDetalhe: { fontSize: 12.5, color: '#7A9296', marginTop: 2 },
+  pacienteSelecionadoLinha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  agendaChip: {
+    borderWidth: 1,
+    borderColor: '#E1E8EA',
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: '#fff',
+  },
+  agendaChipSelecionado: { borderColor: '#16C7B7', backgroundColor: '#E6FAF7' },
+  agendaChipTexto: { fontSize: 14, color: '#0C2A30', textAlign: 'center' },
+  agendaChipTextoSelecionado: { color: '#0E8C7F', fontWeight: '700' },
   botaoTexto: { color: '#fff', fontSize: 16, fontWeight: '600' },
   erro: { color: '#D64545', fontSize: 13, marginBottom: 8 },
   erroLista: { paddingHorizontal: 20, marginTop: 8 },
@@ -797,6 +1237,32 @@ const styles = StyleSheet.create({
   headerTitulo: { fontSize: 22, fontWeight: '700', color: '#0C2A30' },
   headerSub: { fontSize: 13, color: '#7A9296', marginTop: 2 },
   sair: { color: '#D64545', fontWeight: '600' },
+  navDataLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  navDataSeta: { paddingHorizontal: 10, paddingVertical: 6 },
+  navDataSetaTexto: { fontSize: 22, color: '#16C7B7', fontWeight: '700' },
+  navDataCentro: {
+    flex: 1,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E1E8EA',
+  },
+  navDataTexto: { fontSize: 14, fontWeight: '600', color: '#0C2A30', textTransform: 'capitalize' },
+  botaoNovoAgendamento: {
+    backgroundColor: '#16C7B7',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  botaoNovoAgendamentoTexto: { color: '#fff', fontWeight: '700', fontSize: 13 },
   voltar: { color: '#16C7B7', fontWeight: '600', fontSize: 16 },
 
   lista: { paddingHorizontal: 16, paddingBottom: 40 },
