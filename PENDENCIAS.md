@@ -353,10 +353,11 @@ NFS-e; pedir o Pix de uma cobrança com boleto e de uma sem boleto
 válido no banco; trocar os filtros e conferir que a lista muda; conferir
 que lançamento já pago não oferece mais boleto/Pix.
 
-## Fase 5 -- Portal "Meus Dados" com aprovação, implementada 04/12/2026, pendente testar
+## Fase 5 -- Portal "Meus Dados" com aprovação, implementada e CONFIRMADA 04/12/2026
 
 ✅ **Fase 2 e Fase 4 testadas e CONFIRMADAS pelo usuário** -- destravou a
-Fase 5.
+Fase 5. **Fase 5 também testada e CONFIRMADA** ("perfeito funcionando") --
+Fases 1-5 fecham confirmadas.
 
 🆕 **Card "Meus Dados" na tela do Portal do Paciente** (entre "Financeiro"
 e "Senha de acesso"): reaproveita 100% a lógica de
@@ -393,12 +394,10 @@ ser decidida e conferir que substitui (fila não duplica).
 
 ## Próximos passos (retomar daqui)
 
-1. **Testar a Fase 5 (Portal "Meus Dados" com aprovação)** -- ver item
-   "Testar" acima.
-2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
+1. Fases 1-5 confirmadas. Seguir o plano fechado em 04/12/2026 (ver seção
    "Fases planejadas"): Fase 6 (link temporário de acesso) ou Fase 7
    (Exercícios e Contrato) -- ordem ainda não confirmada com o usuário.
-3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
+2. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo
    (`eas build --platform android --profile preview`) + baixar e
