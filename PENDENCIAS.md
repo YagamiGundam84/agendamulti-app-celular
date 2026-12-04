@@ -164,7 +164,9 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `pacientes_buscar` | Busca paciente pelo nome (mín. 2 letras), pro seletor de "novo agendamento". |
 | `paciente_criar` | Cadastro SIMPLES de paciente (só Nome obrigatório). |
 | `agendas_disponiveis` | Lista as agendas que o usuário logado pode usar pra agendar. |
-| `agendamento_criar` | Cria agendamento novo, sempre Avulso/sem procedimento. |
+| `opcoes_procedimento` | Convênios/procedimentos da clínica da agenda + `convenio_particular_id` pra pré-selecionar. |
+| `procedimento_valor` | Valor cadastrado (`ProcedimentoPreco`) pra 1 procedimento+convênio, ou `null`. |
+| `agendamento_criar` | Cria agendamento novo, sempre Avulso, com convênio/procedimento/valor; `quantidade_sessoes` > 1 cria série semanal. |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -205,11 +207,11 @@ continua exclusivo do desktop. Rota `paciente_criar`.
 buscar paciente existente pelo nome (`pacientes_buscar`, debounce 400ms)
 OU cadastrar um novo (acima) -> escolher agenda (lista de chips,
 `agendas_disponiveis`) -> data/horário (mesmo seletor nativo da edição)
--> observação -> "Criar agendamento". Sempre Avulso, sem procedimento
-nem Plano/Mensalidade (isso continua exclusivo do sistema). Reaproveita
-`BloqueioFinanceiroService`, `Agendamento::validate()`, histórico
-(`EstadoAgendamento`) e sincronização Google Agenda -- mesma lógica
-central do "novo" agendamento no desktop. Rota `agendamento_criar`.
+-> observação -> **convênio + procedimento + valor** -> "Criar
+agendamento". Sempre Avulso (Plano/Mensalidade continuam exclusivos do
+sistema). Reaproveita `BloqueioFinanceiroService`, `Agendamento::validate()`,
+histórico (`EstadoAgendamento`) e sincronização Google Agenda -- mesma
+lógica central do "novo" agendamento no desktop. Rota `agendamento_criar`.
 
 🆕 **Ver agenda de outros dias**: seta anterior/próxima + toque na data
 pra abrir o calendário e pular direto pra um dia específico (antes só
@@ -218,11 +220,43 @@ mostrava hoje). Título muda pra "Agenda do dia" quando não é hoje.
 **Testar**: cadastrar um paciente novo pelo app e conferir que aparece
 certinho no sistema desktop (`PacienteList`); criar um agendamento pelo
 app e conferir no sistema que apareceu com o profissional/horário
-certos, Avulso; navegar pra ontem/amanhã e voltar pra hoje.
+certos, Avulso, com convênio/procedimento/valor certos no painel
+financeiro; navegar pra ontem/amanhã e voltar pra hoje.
+
+## Convênio/Procedimento + repetição semanal -- implementado 04/12/2026, pendente testar
+
+🐛/🆕 **Achado do usuário ao testar a Fase 2**: criar agendamento pelo app
+não pedia procedimento nenhum -- o paciente entrava na agenda mas sem
+informação de valor pra cobrar depois. Corrigido: a tela de novo
+agendamento ganhou uma 3ª etapa ("Procedimento e valor") com Convênio
+(chips, pré-seleciona o de `cobranca_automatica='T'` quando existir) e
+Procedimento (lista, só os `ativo='T'` da clínica da agenda) -> Valor
+(pré-preenchido quando há preço cadastrado pra essa combinação em
+`ProcedimentoPreco`, sempre editável). Decisão do usuário: versão
+SIMPLES (1 procedimento só, sem o "+" de múltiplos nem repasse do
+desktop -- isso fica só no sistema). Rotas `opcoes_procedimento` e
+`procedimento_valor`.
+
+🆕 **Agendar em sequência pra vários dias**: campo "Agendar em sequência
+(semanal)" na mesma etapa -- quantidade de sessões (1 a 52), cria uma
+SÉRIE semanal (mesmo dia da semana e horário da 1ª sessão), mesmo
+mecanismo de `AgendamentoCalendarForm::clonar()` do desktop (tipo
+"Semanal" sem dia extra marcado), só achatado pro caso mais comum (1 dia
+por semana). A série criada já é editável pelo app como série recorrente
+(mesma tela da Fase 1 -- `agendamento_editar`/`agendamento_aplicar_proximas`).
+Se QUALQUER sessão da sequência tiver conflito de horário, nada é criado
+(tudo roda numa transação só, igual o desktop).
+
+**Testar**: criar 1 agendamento avulso com procedimento e conferir o
+valor no financeiro do sistema; criar uma sequência de 3-4 semanas e
+conferir que vira uma série recorrente de verdade (editável como série
+pelo app); tentar criar uma sequência que bata num horário já ocupado e
+conferir que nada é criado (mensagem de erro, sem sessões soltas).
 
 ## Próximos passos (retomar daqui)
 
-1. **Testar a Fase 2** (ver itens "Testar" acima).
+1. **Testar a Fase 2 e o ajuste de convênio/procedimento/repetição**
+   (ver itens "Testar" acima).
 2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
    "Fases planejadas"): Fase 3 (Portal -- login do paciente, próximo
    agendamento, alterar senha).
