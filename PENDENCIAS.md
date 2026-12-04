@@ -11,26 +11,60 @@
   - `agendamulti` — sistema desktop de sempre + a API nova (`api.php` na
     raiz + `app/service/api/ApiAuthService.php`), deploy automático de
     sempre continua intocado.
-  - `agendamulti-app` (este) — React Native + Expo (TypeScript), sem
-    nenhum deploy automático — só vira `.apk` quando gerado manualmente
-    via EAS Build, nunca a cada push.
+  - `agendamulti-app` (este) — React Native + Expo (TypeScript). Tem
+    deploy automático PRÓPRIO desde 03/12/2026 (ver seção "Deploy
+    automático (OTA)" abaixo): todo `git push` na `main` publica OTA
+    sozinho. Só `.apk` novo continua manual via EAS Build (mudança
+    nativa: ícone, nome, permissão, lib nativa).
 - Autenticação: token JWT próprio (`ApiAuthService`), 30 dias de validade,
   guardado no celular via `expo-secure-store` (cofre criptografado, não
   arquivo texto solto). Sem refresh token ainda.
 - Sem nenhuma tabela nova no banco até agora — a API só lê/grava em cima
   do que já existe.
 
-## Fases planejadas (ordem por frequência de uso + risco técnico)
+## Fases planejadas (plano fechado com o usuário em 04/12/2026)
 
-1. **Rotina diária do profissional** (CONCLUÍDA, 04/12/2026) — login,
-   agenda do dia, ver dados do agendamento, confirmar presença, aguardando
-   recepção, iniciar atendimento + Evolução, finalizar atendimento, editar
-   agendamento (avulso OU série recorrente, com pergunta de propagar
-   horário — ver seção própria abaixo).
-2. Primeiro Contato + cadastro de paciente + edição completa de
-   agendamento (plano/procedimento/profissional pelo celular).
-3. Relatórios/Protocolos (preenchimento) + Anamnese com áudio + IA.
-4. Portal do Paciente completo no app.
+Decisão do usuário (04/12/2026): o app fica só com o **básico e
+funcional** — o sistema desktop ainda está em desenvolvimento ativo,
+então o app só espelha o que já é módulo maduro/estável lá, pra não
+quebrar a cada atualização do sistema. **Primeiro Contato continua
+exclusivo do computador "SISTEMA"** — nunca vai entrar no app.
+
+1. **Fase 1 — Rotina diária do profissional** (CONCLUÍDA e CONFIRMADA,
+   04/12/2026) — login, agenda do dia, ver dados do agendamento,
+   confirmar presença, aguardando recepção, iniciar atendimento +
+   Evolução, finalizar atendimento, editar agendamento (avulso OU série
+   recorrente, com pergunta de propagar horário).
+2. **Fase 2 — Profissional, o básico que faltava** (IMPLEMENTADO
+   04/12/2026, pendente testar — ver seção própria abaixo): cadastro de
+   paciente SIMPLES, criar agendamento SIMPLES (sempre Avulso, sem
+   Primeiro Contato), ver agenda de outros dias (não só hoje).
+3. **Fase 3 — Portal do Paciente: fundação** — login do paciente no app
+   (token próprio), ver próximo agendamento, alterar senha.
+4. **Fase 4 — Portal: Financeiro** — ver/baixar boleto, Pix (código
+   copia-e-cola) e nota fiscal; reaproveita a tela já madura
+   `ContaReceberPacienteList` (resolve pra URL de PDF, não precisa de
+   nenhuma ponte nova). "Enviar por e-mail" FICA DE FORA por enquanto
+   (decisão do usuário, 04/12/2026: não existe nem no Portal web ainda —
+   quando existir lá, aí sim replicar no app).
+5. **Fase 5 — Portal: cadastro com aprovação** — paciente vê os dados e
+   solicita edição; reaproveita 100% o fluxo que já existe no sistema
+   (`PublicoPacienteForm` → `PessoaAlteracaoPendente` → notificação pro
+   profissional via sininho, `PessoaAlteracaoPendenteList` aprova/
+   rejeita) — só uma rota de API nova, nada de novo no desktop.
+6. **Fase 6 — Infraestrutura: link temporário pro navegador** — peça
+   técnica (não é tela visível) que as fases 7 usam: gera um link de
+   uso único/curto a partir da sessão do app, abre uma página do
+   sistema já autenticada sem pedir login de novo.
+7. **Fase 7 — Portal: Exercícios e Contrato** — Exercícios: clicar no
+   jogo abre o navegador (usa o link da Fase 6, zero mudança no jogo em
+   si). Contrato: ver + assinar (reaproveita a captura de IP/user-agent
+   já existente, nunca reconstruir a assinatura do zero).
+
+Relatórios (preenchimento/Protocolos/Anamnese com IA) e edição
+financeira completa do agendamento (plano/mensalidade/procedimento
+pelo celular) ficaram de fora do plano por enquanto — só entram se o
+usuário pedir depois de testar bastante o que já está nesta lista.
 
 ## Status atual (03/12/2026)
 
@@ -118,7 +152,7 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | Rota | O que faz |
 |---|---|
 | `login` | Valida usuário/senha (reaproveita a autenticação de sempre), devolve token. |
-| `agenda_hoje` | Lista os agendamentos de hoje do profissional logado. |
+| `agenda_hoje` | Lista os agendamentos de um dia (`data=Y-m-d` opcional, default hoje) do profissional logado. |
 | `agendamento_detalhe` | Dados completos de 1 agendamento (paciente, horário, financeiro). |
 | `confirmar_presenca` | Agendado → Confirmado. |
 | `aguardando_recepcao` | Alterna a chegada na recepção (igual ao desktop). |
@@ -127,6 +161,10 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `finalizar_atendimento` | Fecha o Atendimento, Agendamento vira Atendido, roda o financeiro. |
 | `agendamento_editar` | Muda data/horário/observação de um agendamento (avulso ou série); devolve `pergunta_serie`+`qtd_proximos` se houver sessões futuras da série sem Atendimento. |
 | `agendamento_aplicar_proximas` | Propaga o horário editado às próximas sessões da mesma série ainda sem Atendimento (mantendo a data de cada uma). |
+| `pacientes_buscar` | Busca paciente pelo nome (mín. 2 letras), pro seletor de "novo agendamento". |
+| `paciente_criar` | Cadastro SIMPLES de paciente (só Nome obrigatório). |
+| `agendas_disponiveis` | Lista as agendas que o usuário logado pode usar pra agendar. |
+| `agendamento_criar` | Cria agendamento novo, sempre Avulso/sem procedimento. |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -155,17 +193,39 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 - **Nenhum segredo dentro do app** -- só o endereço público da API; a
   chave que assina o login fica só no servidor.
 
+## Fase 2 -- implementada 04/12/2026, pendente testar
+
+🆕 **Cadastro de paciente SIMPLES**: tela "+ Cadastrar novo paciente"
+dentro do fluxo de novo agendamento (nome*, telefone, data de
+nascimento, sexo, CPF opcional). Só "Nome" obrigatório, mesma regra do
+`PacienteForm` do desktop. Sem endereço/responsável/foto -- isso
+continua exclusivo do desktop. Rota `paciente_criar`.
+
+🆕 **Criar agendamento SIMPLES**: botão "+ Novo" na agenda abre:
+buscar paciente existente pelo nome (`pacientes_buscar`, debounce 400ms)
+OU cadastrar um novo (acima) -> escolher agenda (lista de chips,
+`agendas_disponiveis`) -> data/horário (mesmo seletor nativo da edição)
+-> observação -> "Criar agendamento". Sempre Avulso, sem procedimento
+nem Plano/Mensalidade (isso continua exclusivo do sistema). Reaproveita
+`BloqueioFinanceiroService`, `Agendamento::validate()`, histórico
+(`EstadoAgendamento`) e sincronização Google Agenda -- mesma lógica
+central do "novo" agendamento no desktop. Rota `agendamento_criar`.
+
+🆕 **Ver agenda de outros dias**: seta anterior/próxima + toque na data
+pra abrir o calendário e pular direto pra um dia específico (antes só
+mostrava hoje). Título muda pra "Agenda do dia" quando não é hoje.
+
+**Testar**: cadastrar um paciente novo pelo app e conferir que aparece
+certinho no sistema desktop (`PacienteList`); criar um agendamento pelo
+app e conferir no sistema que apareceu com o profissional/horário
+certos, Avulso; navegar pra ontem/amanhã e voltar pra hoje.
+
 ## Próximos passos (retomar daqui)
 
-1. **Testar tudo da Fase 1** (login via OTA já confirmado; o resto ainda
-   não testado pelo instalável novo) -- agenda, detalhe, confirmar
-   presença, aguardando recepção, iniciar atendimento, evolução,
-   financeiro, finalizar atendimento, editar agendamento avulso E de série
-   recorrente (conferir o diálogo "aplicar às próximas sessões?").
-2. **Fase 1 está fechada** (decisão do usuário, 04/12/2026) -- próximo
-   passo depois de testar é entrar na Fase 2: Primeiro Contato + cadastro
-   de paciente + edição completa de agendamento (plano/procedimento/
-   profissional pelo celular).
+1. **Testar a Fase 2** (ver itens "Testar" acima).
+2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
+   "Fases planejadas"): Fase 3 (Portal -- login do paciente, próximo
+   agendamento, alterar senha).
 3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo
