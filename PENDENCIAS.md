@@ -253,6 +253,18 @@ conferir que vira uma série recorrente de verdade (editável como série
 pelo app); tentar criar uma sequência que bata num horário já ocupado e
 conferir que nada é criado (mensagem de erro, sem sessões soltas).
 
+### Bug corrigido: "Sem permissão para gerenciar este registro!(Clinica)" (04/12/2026)
+
+Achado do usuário no 1º teste real de criar agendamento pelo app. Causa
+era no `agendamulti` (`ApiAuthService`): o login da API nunca gravava
+`account_id` na sessão, e `BloqueioFinanceiroService::resolver()` (chamado
+dentro de `agendamento_criar`) carrega um registro de `Clinica`, cuja
+permissão por conta sempre barrava com esse `account_id` vazio -- pra
+qualquer conta que não fosse a 1 (SaaS admin). Corrigido no backend.
+**Importante: precisa sair do app e logar de novo** pra pegar um token
+novo com essa informação -- quem continuar com o token antigo (emitido
+antes do fix) continua vendo o mesmo erro até o próximo login.
+
 ## Próximos passos (retomar daqui)
 
 1. **Testar a Fase 2 e o ajuste de convênio/procedimento/repetição**
