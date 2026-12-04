@@ -72,6 +72,7 @@ type AgendamentoDetalhe = {
   chegou_em: string | null;
   pode_confirmar: boolean;
   pode_editar: boolean;
+  parte_de_serie: boolean;
   atendimento_id: number | null;
   evolucao_texto: string | null;
   financeiro: Financeiro;
@@ -485,7 +486,7 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
     }
     setAcaoEmAndamento(true);
     try {
-      await chamarApi('agendamento_editar', token, {
+      const resposta = await chamarApi('agendamento_editar', token, {
         id,
         dt_inicial: paraDataHoraSql(editInicio),
         dt_final: paraDataHoraSql(editFim),
@@ -493,6 +494,31 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
       });
       setEditando(false);
       await carregar();
+
+      // Igual ao desktop (AgendamentoCalendarForm::onAplicarProximas, skill
+      // /agenda seção 2): essa sessão faz parte de uma série com sessões
+      // futuras ainda sem Atendimento -- pergunta se propaga o horário pra
+      // elas também (data de cada uma continua a mesma, só a hora muda).
+      if (resposta.pergunta_serie) {
+        Alert.alert(
+          'Série recorrente',
+          `Aplicar essa mudança de horário também às ${resposta.qtd_proximos} próxima(s) sessão(ões) futura(s) desta série?`,
+          [
+            { text: 'Não', style: 'cancel' },
+            {
+              text: 'Sim',
+              onPress: async () => {
+                try {
+                  const resultado = await chamarApi('agendamento_aplicar_proximas', token, { id });
+                  Alert.alert('Série atualizada', resultado.mensagem);
+                } catch (e: any) {
+                  Alert.alert('Não foi possível atualizar a série', e.message);
+                }
+              },
+            },
+          ],
+        );
+      }
     } catch (e: any) {
       Alert.alert('Não foi possível salvar', e.message);
     } finally {
@@ -533,6 +559,9 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
 
           {!editando ? (
             <View style={styles.detalheCard}>
+              {dados.parte_de_serie && (
+                <Text style={styles.avisoSerie}>🔁 Faz parte de uma série recorrente</Text>
+              )}
               <LinhaDetalhe label="Data" valor={dados.data} />
               <LinhaDetalhe label="Horário" valor={`${dados.horario_inicio} – ${dados.horario_fim}`} />
               <LinhaDetalhe label="Telefone" valor={dados.paciente_telefone || '—'} />
@@ -544,6 +573,12 @@ function TelaDetalheAgendamento({ token, id, onVoltar }: { token: string; id: nu
           ) : (
             <View style={styles.detalheCard}>
               <Text style={styles.financeiroTitulo}>Editar agendamento</Text>
+              {dados.parte_de_serie && (
+                <Text style={styles.avisoSerie}>
+                  🔁 Faz parte de uma série recorrente -- ao salvar, você pode optar por
+                  aplicar o novo horário às próximas sessões também.
+                </Text>
+              )}
 
               <Text style={styles.linhaDetalheLabel}>Data</Text>
               <Pressable style={styles.campoEditavel} onPress={() => setPickerAberto('data')}>
@@ -783,6 +818,14 @@ const styles = StyleSheet.create({
   linhaDetalhe: { marginBottom: 10 },
   linhaDetalheLabel: { fontSize: 11.5, color: '#7A9296', textTransform: 'uppercase', letterSpacing: 0.4 },
   linhaDetalheValor: { fontSize: 15, color: '#0C2A30', marginTop: 2 },
+  avisoSerie: {
+    fontSize: 12.5,
+    color: '#8A5A00',
+    backgroundColor: '#FFF3DB',
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 12,
+  },
 
   evolucaoBox: { marginTop: 8 },
   evolucaoLabel: { fontSize: 13, fontWeight: '700', color: '#0C2A30', marginBottom: 8 },
