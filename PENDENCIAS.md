@@ -22,13 +22,13 @@
 
 ## Fases planejadas (ordem por frequência de uso + risco técnico)
 
-1. **Rotina diária do profissional** (EM ANDAMENTO) — login, agenda do
-   dia, ver dados do agendamento, confirmar presença, aguardando
+1. **Rotina diária do profissional** (CONCLUÍDA, 04/12/2026) — login,
+   agenda do dia, ver dados do agendamento, confirmar presença, aguardando
    recepção, iniciar atendimento + Evolução, finalizar atendimento, editar
-   agendamento AVULSO. Editar agendamento de SÉRIE RECORRENTE fica pra
-   Fase 2 de propósito.
+   agendamento (avulso OU série recorrente, com pergunta de propagar
+   horário — ver seção própria abaixo).
 2. Primeiro Contato + cadastro de paciente + edição completa de
-   agendamento (incluindo série recorrente).
+   agendamento (plano/procedimento/profissional pelo celular).
 3. Relatórios/Protocolos (preenchimento) + Anamnese com áudio + IA.
 4. Portal do Paciente completo no app.
 
@@ -54,12 +54,24 @@ seção própria abaixo) funciona de ponta a ponta.
 - Painel **Financeiro** no detalhe — SÓ LEITURA (Cotas/Mensalidade/
   Avulso + status).
 - **"Finalizar atendimento"** (com confirmação antes).
-- **Editar agendamento** (botão "Editar" no detalhe, só aparece se o
-  agendamento for 100% avulso -- sem série recorrente, sem Atendimento já
-  iniciado): muda data, horário de início/fim (seletor nativo de
-  data/hora, `@react-native-community/datetimepicker`) e observação.
-  Reaproveita `Agendamento::validate()` do sistema (bloqueio de
-  agenda/intervalo/choque de horário), mesma mensagem de erro do desktop.
+- **Editar agendamento** (botão "Editar" no detalhe, só não aparece se já
+  tiver Atendimento iniciado): muda data, horário de início/fim (seletor
+  nativo de data/hora, `@react-native-community/datetimepicker`) e
+  observação. Reaproveita `Agendamento::validate()` do sistema (bloqueio
+  de agenda/intervalo/choque de horário), mesma mensagem de erro do
+  desktop.
+- 🆕 04/12/2026 — **Editar agendamento de SÉRIE RECORRENTE** (antes só
+  avulso): badge "🔁 Faz parte de uma série recorrente" no detalhe e no
+  formulário de edição (`parte_de_serie`, API). Ao salvar, se houver
+  sessões futuras da mesma série ainda sem Atendimento, a API devolve
+  `pergunta_serie`+`qtd_proximos` e o app pergunta (`Alert` Sim/Não) se
+  aplica o novo horário a elas também — mesmo espírito do diálogo
+  "Aplicar às próximas sessões?" do desktop (skill `/agenda` seção 2),
+  mas só propaga HORÁRIO (mantendo a data de cada sessão): o app não edita
+  plano/procedimento/profissional (painel financeiro é só leitura), então
+  não há mais nada pra propagar. Sessão com conflito (bloqueio/choque na
+  agenda) é pulada sem quebrar as outras. Rota nova: `agendamento_aplicar_proximas`.
+  **Fecha a Fase 1.**
 
 🐛 **Bugs achados e corrigidos nesta sessão**:
 1. Botão "Finalizar" não sumia depois de usado — trocado de depender de
@@ -109,7 +121,8 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `iniciar_atendimento` | Agendado/Confirmado → Em atendimento; cria/recupera o Atendimento. |
 | `evolucao_salvar` | Grava o texto da evolução do atendimento. |
 | `finalizar_atendimento` | Fecha o Atendimento, Agendamento vira Atendido, roda o financeiro. |
-| `agendamento_editar` | Muda data/horário/observação de um agendamento AVULSO (nunca série). |
+| `agendamento_editar` | Muda data/horário/observação de um agendamento (avulso ou série); devolve `pergunta_serie`+`qtd_proximos` se houver sessões futuras da série sem Atendimento. |
+| `agendamento_aplicar_proximas` | Propaga o horário editado às próximas sessões da mesma série ainda sem Atendimento (mantendo a data de cada uma). |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -140,12 +153,15 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 
 ## Próximos passos (retomar daqui)
 
-1. **Testar instalando pelo link de verdade** (não mais via túnel/Expo
-   Go) -- conferir tudo que já foi testado antes: login, agenda, detalhe,
-   confirmar presença, aguardando recepção, iniciar atendimento, evolução,
-   financeiro, finalizar atendimento, editar agendamento.
-2. Decidir o que entra a seguir na Fase 1 ou se já parte pra Fase 2
-   (Primeiro Contato + cadastro de paciente).
+1. **Testar tudo da Fase 1** (login via OTA já confirmado; o resto ainda
+   não testado pelo instalável novo) -- agenda, detalhe, confirmar
+   presença, aguardando recepção, iniciar atendimento, evolução,
+   financeiro, finalizar atendimento, editar agendamento avulso E de série
+   recorrente (conferir o diálogo "aplicar às próximas sessões?").
+2. **Fase 1 está fechada** (decisão do usuário, 04/12/2026) -- próximo
+   passo depois de testar é entrar na Fase 2: Primeiro Contato + cadastro
+   de paciente + edição completa de agendamento (plano/procedimento/
+   profissional pelo celular).
 3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo
