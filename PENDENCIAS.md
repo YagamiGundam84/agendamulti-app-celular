@@ -35,24 +35,28 @@ exclusivo do computador "SISTEMA"** — nunca vai entrar no app.
    confirmar presença, aguardando recepção, iniciar atendimento +
    Evolução, finalizar atendimento, editar agendamento (avulso OU série
    recorrente, com pergunta de propagar horário).
-2. **Fase 2 — Profissional, o básico que faltava** (IMPLEMENTADO
-   04/12/2026, pendente testar — ver seção própria abaixo): cadastro de
+2. **Fase 2 — Profissional, o básico que faltava** (IMPLEMENTADA e
+   CONFIRMADA 04/12/2026 — ver seção própria abaixo): cadastro de
    paciente SIMPLES, criar agendamento SIMPLES (sempre Avulso, sem
    Primeiro Contato), ver agenda de outros dias (não só hoje).
-3. **Fase 3 — Portal do Paciente: fundação** (IMPLEMENTADA 04/12/2026,
-   pendente testar — ver seção própria abaixo) — login do paciente no
+3. **Fase 3 — Portal do Paciente: fundação** (IMPLEMENTADA e CONFIRMADA
+   04/12/2026 — ver seção própria abaixo) — login do paciente no
    app (token próprio), ver próximo agendamento, alterar senha.
-4. **Fase 4 — Portal: Financeiro** — ver/baixar boleto, Pix (código
+4. **Fase 4 — Portal: Financeiro** (IMPLEMENTADA e CONFIRMADA 04/12/2026
+   — ver seção própria abaixo) — ver/baixar boleto, Pix (código
    copia-e-cola) e nota fiscal; reaproveita a tela já madura
    `ContaReceberPacienteList` (resolve pra URL de PDF, não precisa de
    nenhuma ponte nova). "Enviar por e-mail" FICA DE FORA por enquanto
    (decisão do usuário, 04/12/2026: não existe nem no Portal web ainda —
    quando existir lá, aí sim replicar no app).
-5. **Fase 5 — Portal: cadastro com aprovação** — paciente vê os dados e
-   solicita edição; reaproveita 100% o fluxo que já existe no sistema
-   (`PublicoPacienteForm` → `PessoaAlteracaoPendente` → notificação pro
-   profissional via sininho, `PessoaAlteracaoPendenteList` aprova/
-   rejeita) — só uma rota de API nova, nada de novo no desktop.
+5. **Fase 5 — Portal: "Meus Dados" com aprovação** (IMPLEMENTADA
+   04/12/2026, pendente testar — ver seção própria abaixo) — paciente vê
+   os dados e solicita edição; reaproveita 100% o fluxo que já existe no
+   sistema (`PublicoPacienteForm` → `PessoaAlteracaoPendente` →
+   notificação pro profissional via sininho, `PessoaAlteracaoPendenteList`
+   aprova/rejeita) — só rota de API nova, nada de novo no desktop.
+   **Escopo reduzido de propósito**: só 7 campos básicos (sem endereço/
+   foto/responsável financeiro, que ficam só no Portal web).
 6. **Fase 6 — Infraestrutura: link temporário pro navegador** — peça
    técnica (não é tela visível) que as fases 7 usam: gera um link de
    uso único/curto a partir da sessão do app, abre uma página do
@@ -174,6 +178,8 @@ Todas exigem `Authorization: Bearer <token>`, exceto `login`.
 | `portal_alterar_senha` | Troca a senha do paciente logado (sem pedir a atual). |
 | `portal_financeiro` | Lista de lançamentos do paciente (`filtro=` opcional: vencidas/vencer/em_aberto) + pendência mais urgente, boleto/NFS-e já como URL absoluta, `tem_pix`. |
 | `portal_financeiro_pix` | Payload Pix copia-e-cola (`lancamento_id=`) -- prioridade pro Pix do boleto, senão a chave Pix cadastrada do paciente. |
+| `portal_cadastro` | Valores atuais dos 7 campos básicos do paciente + a última solicitação pendente de aprovação, se houver. |
+| `portal_cadastro_salvar` | Cria uma solicitação de alteração de cadastro (fila de aprovação da clínica) -- reaproveita 100% a lógica de `PublicoPacienteForm::onSave()`. |
 
 ## Build e distribuição (03/12/2026) -- CONCLUÍDO
 
@@ -347,13 +353,51 @@ NFS-e; pedir o Pix de uma cobrança com boleto e de uma sem boleto
 válido no banco; trocar os filtros e conferir que a lista muda; conferir
 que lançamento já pago não oferece mais boleto/Pix.
 
+## Fase 5 -- Portal "Meus Dados" com aprovação, implementada 04/12/2026, pendente testar
+
+✅ **Fase 2 e Fase 4 testadas e CONFIRMADAS pelo usuário** -- destravou a
+Fase 5.
+
+🆕 **Card "Meus Dados" na tela do Portal do Paciente** (entre "Financeiro"
+e "Senha de acesso"): reaproveita 100% a lógica de
+`PublicoPacienteForm::onSave()` (ramo "edição de paciente existente" --
+o paciente logado pelo app sempre já tem `usuario`, então nunca cai no
+ramo de "1º acesso") via as rotas `portal_cadastro`/`portal_cadastro_salvar`.
+Toda alteração vai pra fila de aprovação (`PessoaAlteracaoPendente`),
+exatamente como já acontece no Portal web -- a clínica aprova/rejeita em
+`PessoaAlteracaoPendenteList` no desktop (sem tela nova lá).
+
+- **Escopo reduzido de propósito** (decisão do usuário, 04/12/2026): só
+  7 campos básicos editáveis -- Nome, CPF, RG, Data de nascimento,
+  Telefone, Sexo, Profissão. **Sem endereço, foto, pais/responsável
+  financeiro** -- isso continua só no Portal web por enquanto.
+- **Aviso em destaque na tela** (pedido explícito do usuário), avisando
+  que o cadastro completo só pode ser alterado direto no Portal web.
+- Se já existir uma solicitação pendente, a tela mostra um aviso com a
+  data do envio (não trava nova edição -- reenviar substitui a anterior,
+  mesmo comportamento do Portal web).
+- **Decisão técnica importante**: os campos monitorados que o app NÃO
+  edita (pais/responsável financeiro/parentesco/tratamento/nome social)
+  entram no `dados_json` da solicitação com o valor ATUAL inalterado --
+  evita diff falso (parecer que o paciente está apagando esses campos)
+  na tela de comparação do desktop, e `onAprovar()` só regrava o que está
+  em `dados_json`, então nada muda neles de verdade.
+
+**Testar**: abrir "Meus Dados" e conferir que os 7 campos mostrados
+batem com o cadastro real; editar e enviar, conferir que aparece a
+notificação (sininho) pro profissional no desktop e que a tela de
+aprovação (`PessoaAlteracaoPendenteList`) mostra só os 7 campos como
+alterados (os outros sem diff); aprovar e conferir que o paciente foi
+atualizado certinho no sistema; reenviar uma 2ª solicitação antes da 1ª
+ser decidida e conferir que substitui (fila não duplica).
+
 ## Próximos passos (retomar daqui)
 
-1. **Testar a Fase 2 (convênio/procedimento/repetição), a Fase 3
-   (Portal do Paciente) e a Fase 4 (Portal Financeiro)** -- ver itens
-   "Testar" de cada seção acima.
+1. **Testar a Fase 5 (Portal "Meus Dados" com aprovação)** -- ver item
+   "Testar" acima.
 2. Depois de testado, seguir o plano fechado em 04/12/2026 (ver seção
-   "Fases planejadas"): Fase 5 (Portal -- cadastro com aprovação).
+   "Fases planejadas"): Fase 6 (link temporário de acesso) ou Fase 7
+   (Exercícios e Contrato) -- ordem ainda não confirmada com o usuário.
 3. Pra cada ajuste futuro de JS: desde 03/12/2026, **publica sozinho** --
    ver seção "Deploy automático (OTA)" abaixo. Só mudança nativa (nova lib
    com código nativo, ícone, nome, permissão) continua manual: build novo

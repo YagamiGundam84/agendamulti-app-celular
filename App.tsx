@@ -122,6 +122,24 @@ type PendenciaUrgente = {
   tem_pix: boolean;
 };
 
+// Fase 5 (04/12/2026): "Meus Dados" -- só os 7 campos básicos (escopo
+// reduzido de propósito, decisão do usuário). Endereço/foto/responsável
+// financeiro continuam só no Portal web.
+type CadastroPaciente = {
+  nome: string;
+  documento: string;
+  rg: string;
+  dt_nascimento: string;
+  telefone: string;
+  sexo: string;
+  profissao: string;
+};
+
+type CadastroPendente = {
+  dt_solicitacao: string;
+  dados: CadastroPaciente;
+};
+
 type FiltroFinanceiro = '' | 'vencidas' | 'vencer' | 'em_aberto';
 
 function formatarMoeda(valor: number): string {
@@ -148,6 +166,13 @@ function formatarDataBr(dataSql: string): string {
 function paraDataSimples(data: Date): string {
   const p2 = (n: number) => String(n).padStart(2, '0');
   return `${data.getFullYear()}-${p2(data.getMonth() + 1)}-${p2(data.getDate())}`;
+}
+
+function dataSimplesParaDate(dataSql: string): Date | null {
+  if (!dataSql) return null;
+  const [ano, mes, dia] = dataSql.split('-').map(Number);
+  if (!ano || !mes || !dia) return null;
+  return new Date(ano, mes - 1, dia);
 }
 
 async function chamarApi(acao: string, token: string | null, dados: Record<string, any> = {}, metodo: 'GET' | 'POST' = 'POST') {
@@ -1518,6 +1543,85 @@ function TelaPortalPaciente({
   const [buscandoPix, setBuscandoPix] = useState(false);
   const [pixAberto, setPixAberto] = useState<{ payload: string; info_msg: string; valor: number } | null>(null);
 
+  // Fase 5 (04/12/2026): "Meus Dados" -- só os 7 campos básicos, sempre
+  // sujeitos a aprovação da clínica (mesma fila de PessoaAlteracaoPendente
+  // do Portal web). Escopo reduzido de propósito -- endereço/foto/
+  // responsável financeiro continuam só no Portal web.
+  const [cadastro, setCadastro] = useState<CadastroPaciente | null>(null);
+  const [pendenteCadastro, setPendenteCadastro] = useState<CadastroPendente | null>(null);
+  const [carregandoCadastro, setCarregandoCadastro] = useState(true);
+  const [erroCadastro, setErroCadastro] = useState('');
+  const [editandoCadastro, setEditandoCadastro] = useState(false);
+  const [salvandoCadastro, setSalvandoCadastro] = useState(false);
+  const [formNome, setFormNome] = useState('');
+  const [formDocumento, setFormDocumento] = useState('');
+  const [formRg, setFormRg] = useState('');
+  const [formDtNascimento, setFormDtNascimento] = useState<Date | null>(null);
+  const [pickerCadastroAberto, setPickerCadastroAberto] = useState(false);
+  const [formTelefone, setFormTelefone] = useState('');
+  const [formSexo, setFormSexo] = useState<'M' | 'F' | ''>('');
+  const [formProfissao, setFormProfissao] = useState('');
+
+  const carregarCadastro = useCallback(async () => {
+    setCarregandoCadastro(true);
+    setErroCadastro('');
+    try {
+      const resp = await chamarApi('portal_cadastro', token, {}, 'GET');
+      setCadastro(resp.dados);
+      setPendenteCadastro(resp.pendente);
+    } catch (e: any) {
+      setErroCadastro(e.message);
+    } finally {
+      setCarregandoCadastro(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    carregarCadastro();
+  }, [carregarCadastro]);
+
+  function onAbrirEdicaoCadastro() {
+    if (!cadastro) return;
+    setFormNome(cadastro.nome);
+    setFormDocumento(cadastro.documento);
+    setFormRg(cadastro.rg);
+    setFormDtNascimento(dataSimplesParaDate(cadastro.dt_nascimento));
+    setFormTelefone(cadastro.telefone);
+    setFormSexo(cadastro.sexo === 'M' || cadastro.sexo === 'F' ? cadastro.sexo : '');
+    setFormProfissao(cadastro.profissao);
+    setEditandoCadastro(true);
+  }
+
+  async function onSalvarCadastro() {
+    if (!formNome.trim()) {
+      Alert.alert('Nome obrigatório', 'Informe o nome.');
+      return;
+    }
+    if (!formTelefone.trim()) {
+      Alert.alert('Telefone obrigatório', 'Informe o telefone.');
+      return;
+    }
+    setSalvandoCadastro(true);
+    try {
+      const resp = await chamarApi('portal_cadastro_salvar', token, {
+        nome: formNome.trim(),
+        documento: formDocumento.trim(),
+        rg: formRg.trim(),
+        dt_nascimento: formDtNascimento ? paraDataSimples(formDtNascimento) : '',
+        telefone: formTelefone.trim(),
+        sexo: formSexo,
+        profissao: formProfissao.trim(),
+      });
+      Alert.alert('Pronto', resp.mensagem);
+      setEditandoCadastro(false);
+      carregarCadastro();
+    } catch (e: any) {
+      Alert.alert('Não foi possível enviar', e.message);
+    } finally {
+      setSalvandoCadastro(false);
+    }
+  }
+
   const carregarFinanceiro = useCallback(
     async (filtro: FiltroFinanceiro) => {
       setCarregandoFinanceiro(true);
@@ -1746,6 +1850,125 @@ function TelaPortalPaciente({
 
         <View style={styles.detalheCard}>
           <View style={styles.pacienteSelecionadoLinha}>
+            <Text style={styles.financeiroTitulo}>Meus Dados</Text>
+            {!editandoCadastro && !carregandoCadastro && (
+              <Pressable onPress={onAbrirEdicaoCadastro}>
+                <Text style={styles.linkTexto}>Editar</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.pacAvisoDestaque}>
+            <Text style={styles.pacAvisoDestaqueTexto}>
+              Por aqui você só altera os dados básicos abaixo. Endereço, foto e dados do responsável
+              financeiro, por enquanto, só podem ser alterados direto no Portal do Paciente (pelo navegador).
+            </Text>
+          </View>
+
+          {!!pendenteCadastro && (
+            <View style={styles.pacAvisoPendente}>
+              <Text style={styles.pacAvisoPendenteTexto}>
+                Você já tem uma solicitação aguardando aprovação da clínica, enviada em{' '}
+                {formatarDataBr(pendenteCadastro.dt_solicitacao)}.
+              </Text>
+            </View>
+          )}
+
+          {carregandoCadastro && <ActivityIndicator color="#16C7B7" style={{ marginTop: 10 }} />}
+          {!carregandoCadastro && !!erroCadastro && <Text style={styles.erro}>{erroCadastro}</Text>}
+
+          {!carregandoCadastro && !erroCadastro && !editandoCadastro && cadastro && (
+            <>
+              <LinhaDetalhe label="Nome" valor={cadastro.nome || '-'} />
+              <LinhaDetalhe label="CPF" valor={cadastro.documento || '-'} />
+              <LinhaDetalhe label="RG" valor={cadastro.rg || '-'} />
+              <LinhaDetalhe
+                label="Data de nascimento"
+                valor={cadastro.dt_nascimento ? formatarDataBr(cadastro.dt_nascimento) : '-'}
+              />
+              <LinhaDetalhe label="Telefone" valor={cadastro.telefone || '-'} />
+              <LinhaDetalhe
+                label="Sexo"
+                valor={cadastro.sexo === 'M' ? 'Masculino' : cadastro.sexo === 'F' ? 'Feminino' : '-'}
+              />
+              <LinhaDetalhe label="Profissão" valor={cadastro.profissao || '-'} />
+            </>
+          )}
+
+          {editandoCadastro && (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Nome *</Text>
+              <TextInput style={styles.input} value={formNome} onChangeText={setFormNome} placeholder="Nome completo" />
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>CPF</Text>
+              <TextInput
+                style={styles.input}
+                value={formDocumento}
+                onChangeText={setFormDocumento}
+                placeholder="Somente números"
+                keyboardType="numeric"
+              />
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>RG</Text>
+              <TextInput style={styles.input} value={formRg} onChangeText={setFormRg} />
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Data de nascimento</Text>
+              <Pressable style={styles.campoEditavel} onPress={() => setPickerCadastroAberto(true)}>
+                <Text style={styles.campoEditavelTexto}>
+                  {formDtNascimento ? formDtNascimento.toLocaleDateString('pt-BR') : 'Toque para escolher'}
+                </Text>
+              </Pressable>
+              {pickerCadastroAberto && (
+                <DateTimePicker
+                  value={formDtNascimento || new Date(2000, 0, 1)}
+                  mode="date"
+                  display="default"
+                  onChange={(_e, d) => {
+                    setPickerCadastroAberto(false);
+                    if (d) setFormDtNascimento(d);
+                  }}
+                />
+              )}
+
+              <Text style={[styles.linhaDetalheLabel, { marginTop: 10, marginBottom: 6 }]}>Telefone *</Text>
+              <TextInput
+                style={styles.input}
+                value={formTelefone}
+                onChangeText={setFormTelefone}
+                placeholder="(99) 9 9999-9999"
+                keyboardType="phone-pad"
+              />
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Sexo</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                {(['M', 'F'] as const).map((opcao) => (
+                  <Pressable
+                    key={opcao}
+                    style={[styles.agendaChip, formSexo === opcao && styles.agendaChipSelecionado]}
+                    onPress={() => setFormSexo(opcao)}
+                  >
+                    <Text style={[styles.agendaChipTexto, formSexo === opcao && styles.agendaChipTextoSelecionado]}>
+                      {opcao === 'M' ? 'Masculino' : 'Feminino'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={[styles.linhaDetalheLabel, { marginBottom: 6 }]}>Profissão</Text>
+              <TextInput style={styles.input} value={formProfissao} onChangeText={setFormProfissao} />
+
+              <Pressable style={styles.botao} onPress={onSalvarCadastro} disabled={salvandoCadastro}>
+                {salvandoCadastro ? <ActivityIndicator color="#fff" /> : <Text style={styles.botaoTexto}>Enviar para aprovação</Text>}
+              </Pressable>
+              <Pressable style={[styles.botao, styles.botaoCancelar]} onPress={() => setEditandoCadastro(false)} disabled={salvandoCadastro}>
+                <Text style={styles.botaoTexto}>Cancelar</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.detalheCard}>
+          <View style={styles.pacienteSelecionadoLinha}>
             <Text style={styles.financeiroTitulo}>Senha de acesso</Text>
             {!alterandoSenha && (
               <Pressable onPress={() => setAlterandoSenha(true)}>
@@ -1932,6 +2155,28 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 14,
   },
+  // Fase 5 (04/12/2026): aviso em destaque de que o formulário completo
+  // (endereço/foto/responsável financeiro) continua só no Portal web --
+  // pedido explícito do usuário, pra não parecer que o app esconde campo.
+  pacAvisoDestaque: {
+    backgroundColor: '#E6F0FF',
+    borderLeftWidth: 4,
+    borderLeftColor: '#2563EB',
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  pacAvisoDestaqueTexto: { fontSize: 13, color: '#1E3A5F', lineHeight: 18 },
+  pacAvisoPendente: {
+    backgroundColor: '#FEF3C7',
+    borderLeftWidth: 4,
+    borderLeftColor: '#D97706',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 10,
+  },
+  pacAvisoPendenteTexto: { fontSize: 13, color: '#7A4D06', lineHeight: 18 },
   pacHeroTitulo: { fontSize: 15, fontWeight: '700', color: '#0C2A30' },
   pacHeroDescricao: { fontSize: 13, color: '#4A5A5D', marginTop: 2 },
   pacHeroValor: { fontSize: 20, fontWeight: '700', color: '#0C2A30', marginTop: 6 },
